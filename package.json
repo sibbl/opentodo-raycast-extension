@@ -1,0 +1,90 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "opentodo",
+  "title": "OpenTodo",
+  "description": "Manage your self-hosted OpenTodo workspaces, tasks, projects, notes, habits, routines, objectives, and time tracking from Raycast.",
+  "icon": "extension-icon.png",
+  "author": "sibbl",
+  "categories": [
+    "Productivity"
+  ],
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "preferences": [
+    {
+      "name": "serverUrl",
+      "type": "textfield",
+      "required": true,
+      "title": "OpenTodo Server URL",
+      "description": "Base URL of your OpenTodo instance (e.g. https://todo.example.com)",
+      "placeholder": "https://todo.example.com"
+    },
+    {
+      "name": "apiToken",
+      "type": "password",
+      "required": true,
+      "title": "API Token",
+      "description": "Personal Access Token (ot_…) or Workspace-scoped Token (otw_…) from OpenTodo → Settings → Integrations → API tokens.",
+      "placeholder": "ot_..."
+    },
+    {
+      "name": "defaultWorkspace",
+      "type": "textfield",
+      "required": false,
+      "title": "Default Workspace (Optional)",
+      "description": "Workspace name or ID to activate by default. Leave empty to remember the last switched workspace.",
+      "placeholder": "Personal"
+    },
+    {
+      "name": "enableConfetti",
+      "type": "checkbox",
+      "required": false,
+      "default": false,
+      "title": "Celebration Confetti",
+      "label": "Celebrate task & habit completions with confetti",
+      "description": "Show Raycast confetti when completing tasks or logging habits."
+    },
+    {
+      "name": "showUrgencyScores",
+      "type": "checkbox",
+      "required": false,
+      "default": false,
+      "title": "Show Urgency Scores",
+      "label": "Display OpenTodo urgency scores on tasks",
+      "description": "Show the computed OpenTodo urgency score badge on task list items."
+    }
+  ],
+  "commands": [
+    {
+      "name": "switch-workspace",
+      "title": "Switch Workspace",
+      "subtitle": "OpenTodo",
+      "description": "Switch the active OpenTodo workspace, inspect feature toggles, and keep workspaces cleanly separated.",
+      "mode": "view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^1.95.0",
+    "@raycast/utils": "^1.19.1",
+    "date-fns": "^4.1.0"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.0.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.0.10",
+    "eslint": "^9.25.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.1"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  }
+}
