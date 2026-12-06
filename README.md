@@ -1,61 +1,72 @@
 # OpenTodo for Raycast
 
-A full-featured, workspace-isolated TypeScript Raycast extension for **[OpenTodo](https://open-todo.app)** — the self-hosted, local-first task manager, note-taker, habit tracker, and time tracker.
+A fast, workspace-isolated, TypeScript Raycast extension for **[OpenTodo](https://open-todo.app)** — the open-source, self-hosted, local-first task manager, note-taker, habit tracker, and time tracker.
+
+## Highlights
+
+- **Strict Workspace Separation**: Implements OpenTodo's exact workspace partitioning (root-project inheritance, Inbox scoping, labels, saved views, notes, habits, custom fields, and routines), respects all 8 per-workspace feature toggles, supports `otw_…` workspace-scoped tokens, and lets you switch workspaces anywhere via `⌘⇧W`.
+- **Fluent, Non-Blocking UX**: Hydrates workspaces, projects, sections, labels, and tasks synchronously from Raycast's native `Cache` on frame 0, refreshes metadata asynchronously in the background, and applies task/habit/timer/note/objective actions optimistically with zero blocking spinners.
+- **Full OpenTodo Feature Coverage**: Goes beyond Todoist/TickTick extensions with all 4 temporal dimensions (`due`, hard `deadline`, `start`/`someday`, **Time Sectors**), **Day Parts**, **Energy Levels**, **Urgency Score** sorting with breakdowns, **Reusable Lists** (`reuse: true`), **Standalone & Daily Notes** with templates & backlinks, **Habits** (Done / Tiny / Skip / Amounts / Targets / Check-in notes), **Time Tracking & Focus**, **Objectives & Away Mode**, **Routines & AI Proposals**, a **Customizable Menu Bar**, and **12 Raycast AI Tools**.
+- **Privacy & Security First**: Never follows HTTP redirects when sending Bearer tokens (`redirect: "manual"`), uses `Idempotency-Key` on creates, respects `If-Match` optimistic concurrency on note edits, and cleanly handles E2EE (`enc:v1:`/`enc:v2:`) accounts.
 
 ## Setup
 
-1. In your OpenTodo instance, open **Settings → Integrations → API tokens** and create a token:
-   - Use a **`full`** scope Personal Access Token (`ot_…`) for complete access across workspaces, objectives, away mode, and routines.
-   - Or use a **workspace-scoped token** (`otw_…`) if you want Raycast strictly restricted to chosen workspaces (the extension handles `403 token_restricted` gracefully).
-2. Open any OpenTodo command in Raycast and fill in:
-   - **OpenTodo Server URL**: Your final HTTPS origin (e.g. `https://todo.example.com`). Redirects are intentionally never followed when sending Bearer credentials.
+1. In OpenTodo, open **Settings → Integrations → API tokens** and create a token:
+   - **`full` scope (`ot_…`)**: Recommended for full access across workspaces, notes, habits, objectives, away mode, and routines.
+   - **Workspace-scoped token (`otw_…`)**: Supported — strictly limits Raycast to your chosen workspaces while gracefully handling restricted account-wide routes.
+2. Open any **OpenTodo** command in Raycast and configure Extension Preferences:
+   - **OpenTodo Server URL**: Final HTTPS origin of your instance (e.g. `https://todo.example.com`, no trailing slash).
    - **API Token**: Your `ot_…` or `otw_…` token.
-   - **Default Workspace** *(optional)*: Workspace name or ID, or leave blank to remember your last switched workspace.
+   - **Default Workspace** *(optional)*: Workspace name or ID; leave blank to remember your last switched workspace and fall back to OpenTodo's `default: true` workspace.
 
-## Workspace Separation Architecture
+## Commands (15)
 
-OpenTodo's REST API returns all collections accessible to the token without a workspace header. This extension implements OpenTodo's exact client-side workspace partitioner (`src/lib/workspaces.ts`):
-
-- **Strict isolation**: Projects (including sub-projects inheriting their root ancestor's workspace), Inbox tasks, Labels, Saved Views, Standalone/Daily Notes, Habits, Custom Fields (Project / Workspace / Global `*`), and Routines are cleanly partitioned per workspace.
-- **Per-workspace feature toggles**: Respects all 8 OpenTodo workspace feature switches (`notes`, `calendar`, `habits`, `time-tracking`, `focus`, `routines`, `reviews`, `locations`) and allows owners/admins to toggle them right from **Switch Workspace**.
-- **Instant switching everywhere**: Press `⌘⇧W` in any view (or open **Switch Workspace** / the **Menu Bar** submenu) to jump workspaces without leaking context.
-- **All Workspaces mode**: Available specifically for **Today**, **Upcoming**, **Search**, and the **Menu Bar** — while strictly workspace-scoped views and writes stay anchored to a single workspace.
-- **E2EE awareness**: Detects `enc:v1:` / `enc:v2:` ciphertexts on encrypted accounts and displays `[Encrypted]` safely instead of raw ciphertext.
-
-## Commands (14)
-
-| Command | Description |
-|---|---|
-| **My Tasks** | Today (Focus, Overdue, Day Parts, Blocked, Done Today, Capacity & Today Limit), Inbox, Upcoming, Anytime (Available), Time Sectors, Someday, Completed (+ Log a Win), Trash (+ Restore/Purge), Projects, Labels, Saved Views (evaluated live), Urgency Score sorting, Quicklinks |
-| **Quick Add Task** | Native 10-language NLP (`POST /api/v1/quick-add/parse`): dates, times, `#project`, `@label` (auto-created in active workspace), `p1–p4`, `+estimate`, `spent/estimate`, `~energy`, recurrence, reminders, inline links, and `reuse: true` on reusable lists |
-| **Create Task** | Rich form supporting all 4 OpenTodo temporal dimensions (`due`, hard `deadline`, `start`/`someday`, `sector`), day parts, energy, estimates, recurrence, labels, billable, and clipboard/selection title prefill |
-| **Projects & Reusable Lists** | Nested projects, Flow Modes (`parallel`, `sequential`, `area`), Reusable Lists with batch auto-reopen, Sections, Project Notes, Archive |
-| **Notes & Daily Note** | Standalone notes, Today's Daily Note (`⌘D`), Note Templates (`{{date}}`, `{{weekday}}`, `{{time}}`, `{{title}}`), Markdown preview, outgoing links & Backlinks, safe concurrent append (`⌘⇧A`), Convert Note to Task |
-| **Quick Capture Note** | Instant note capture (`title = "daily"` appends directly to today's Daily Note) |
-| **Habits** | Scheduled, Target (`N/week` or `N/month`), and Amount (`+step` / `set_amount`) habits; Done (`Enter`), Tiny version (`⌘T`), Skip (`⌘S`), Check-in notes & past-day fixes (`⌘L`), 28-day visual strip, Strength, Streaks, At-Risk badges, Graduate/Resume |
-| **Time Tracking & Focus** | Running Timer / active Focus session (Pomodoro/Flowtime/Countdown), Start/Stop timer, Manual time entry, Daily totals |
-| **Stop / Start Timer** | One-shortcut `no-view` command to stop the running timer immediately |
-| **Objectives, Review & Away** | Quarterly & Weekly Objectives (5-open cap), Workspace Activity feed, Quick Stats, and Away Mode (vacation/sick skip + reminder pause) |
-| **Routines & Automations** | Trigger workspace/global routines, dry-run tests, apply/dismiss AI Proposals, and Undo recent runs |
-| **Search Everywhere** | Unified search across Tasks, Notes, Projects, Labels, Saved Views — plus a **Live OpenTodo Filter Query** mode (`p1 & !blocked & energy: deep`) |
-| **Menu Bar Tasks & Timer** | Live running timer, pinned Focus task, Today tasks, pending Habits (Log Done / Tiny), and quick Workspace Switcher |
-| **Switch Workspace** | Switch active workspace, inspect per-workspace stats & feature flags, toggle features, or create a new workspace |
+| Command | Mode | Description |
+| --- | --- | --- |
+| **My Tasks** | View | Today (Focus, Overdue, Day Parts, Blocked, Capacity & Today Limit, Done Today + Log a Win), Inbox, Upcoming, Anytime (Available), Time Sectors, Someday, Completed, Trash (Restore/Purge), Projects, Labels, Saved Views (evaluated locally), Urgency sorting, Quicklinks |
+| **Quick Add Task** | No-View | Native 10-language NLP (`POST /api/v1/quick-add/parse`): dates, times, `#project`, `@label` (auto-created in active workspace), `p1–p4`, `+estimate`, `spent/estimate`, `~energy`, recurrence, reminders, inline links, and `reuse: true` on reusable lists |
+| **Create Task** | View | Instant non-blocking form supporting all OpenTodo task fields, OpenTodo API defaults (`workspace.default`, `/me` opt-in features, `project.billable`, `default_reminder`), and optional clipboard/selection title prefill |
+| **Projects & Reusable Lists** | View | Nested projects, Flow Modes (`parallel`, `sequential`, `area`), Reusable Lists with batch auto-reopen, Sections, Project Notes, Archive |
+| **Notes & Daily Note** | View | Standalone notes, Today's Daily Note (`⌘D`), Note Templates (`{{date}}`, `{{weekday}}`, `{{time}}`, `{{title}}`), Markdown preview, outgoing links & Backlinks, safe concurrent append (`⌘⇧A`), Convert Note to Task |
+| **Quick Capture Note** | No-View | Instantly create a standalone note — or pass `daily` as the title to append to today's Daily Note |
+| **Habits** | View | Scheduled, Target (`N/week` or `N/month`), and Amount (`+step` / `set_amount`) habits; Done (`Enter`), Tiny (`⌘T`), Skip (`⌘S`), Check-in note / past-day fix (`⌘L`), 28-day visual strip, Strength, Streaks, At-Risk badges, Graduate/Resume |
+| **Time Tracking & Focus** | View | Active timer / Focus session (Pomodoro/Flowtime/Countdown), Start/Stop timer, log manual entries, daily totals |
+| **Stop / Start Timer** | No-View | Immediately stops the running timer, or opens Time Tracking if none is running |
+| **Objectives, Review & Away** | View | Quarterly & Weekly Objectives (5-open cap), Workspace Activity feed, Quick Stats, and Away Mode (vacation/sick skip + pause reminders) |
+| **Routines & Automations** | View | Run workspace/global routines, dry-run tests, apply/dismiss AI Proposals, and Undo recent runs |
+| **Search Everywhere** | View | Search across Tasks, Notes, Projects, Labels, and Saved Views — plus **Live OpenTodo Filter Query** mode (`p1 & !blocked & energy: deep`) |
+| **Menu Bar Tasks & Timer** | Menu Bar | Live running timer, pinned Focus task, customizable task/project/saved-view/filter sections, pending Habits, inline Quick Switch View, and Workspace Switcher |
+| **Customize Menu Bar Sections** | View | Enable/disable (`Enter`), reorder (`⌘⇧↑` / `⌘⇧↓`), set title-count source (`⌘T`), set max items (`⌘E`), and add any Project, Saved View, Label, or Custom Filter (`⌘N`) to the Menu Bar |
+| **Switch Workspace** | View | Switch active workspace (or **All Workspaces** for Today/Upcoming/Search/Menu Bar), inspect per-workspace stats, toggle the 8 workspace feature flags, or create a workspace |
 
 ## Raycast AI Tools (12)
 
-Use `@opentodo` in Raycast AI with full workspace awareness:
+Mention `@opentodo` in Raycast AI with full workspace awareness:
 `get-workspaces`, `get-tasks`, `create-task`, `update-task`, `complete-task`, `get-projects`, `get-notes`, `create-note`, `get-habits`, `log-habit`, `manage-timer`, `get-objectives`.
 
-## Development
+## Key Shortcuts
+
+- `⌘⇧W` — Switch Workspace from any view
+- `⌘⇧E` — Complete / Reopen task
+- `⌘D` — Quick Reschedule (in Tasks) / Today's Daily Note (in Notes)
+- `⌘T` — Start / Stop Time Tracker (in Tasks) / Log Tiny Version (in Habits) / Set Menu Bar Count Source (in Customize Menu Bar)
+- `⌘⇧S` — Change Sort Order (including OpenTodo Urgency Score)
+- `⌘⇧↑` / `⌘⇧↓` — Reorder sections in Customize Menu Bar Sections
+
+## Local Development
 
 ```bash
+git clone https://github.com/sibbl/opentodo-raycast-extension.git
+cd opentodo-raycast-extension
 npm install
-npm test        # Vitest unit tests (API client, workspace partitioner, urgency, filters, quick-add)
-npm run typecheck
-npm run build
-npm run dev     # Register & run in local Raycast
+npm test          # Vitest unit tests
+npm run typecheck # TypeScript strict check
+npm run build     # Raycast production build
+npm run dev       # Register & hot-reload in local Raycast
 ```
 
-## License & Brand Attribution
+## License
 
-Extension code is MIT-licensed. The OpenTodo brand icons in `assets/` are from the [OpenTodo](https://github.com/OpenTodoApp/OpenTodo) project (AGPL-3.0).
+Extension source code is licensed under the [MIT License](LICENSE).
+
+The OpenTodo brand icons in `assets/` are sourced from the [OpenTodo](https://github.com/OpenTodoApp/OpenTodo) project (AGPL-3.0).
