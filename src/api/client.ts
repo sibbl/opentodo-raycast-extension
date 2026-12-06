@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sortWorkspaces } from "../lib/workspaces";
 import { OpenTodoApiError, OpenTodoErrorBody } from "./errors";
 import type {
   ActivityEvent,
@@ -263,7 +264,7 @@ export class OpenTodoClient {
     const res = await this.request<{ workspaces: Workspace[] }>(
       "/api/v1/workspaces",
     );
-    return res.workspaces ?? [];
+    return sortWorkspaces(res.workspaces ?? []);
   }
 
   async createWorkspace(input: {

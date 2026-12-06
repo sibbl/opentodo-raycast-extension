@@ -10,6 +10,8 @@ import {
   WorkspacePartitioner,
   getWriteWorkspaceId,
   isWorkspaceFeatureEnabled,
+  resolveDefaultWorkspace,
+  sortWorkspaces,
 } from "../src/lib/workspaces";
 
 describe("OpenTodoClient", () => {
@@ -132,6 +134,20 @@ describe("WorkspacePartitioner", () => {
     expect(partitioner.getTaskWorkspaceId("t-work-sub")).toBe("ws-work");
     expect(partitioner.getTaskWorkspaceId("t-work-child")).toBe("ws-work");
     expect(partitioner.getTaskWorkspaceId("t-foreign")).toBe("ws-personal");
+  });
+
+  it("sorts default workspace first and resolves default regardless of API order", () => {
+    const unordered: Workspace[] = [
+      { id: "ws-z", name: "Zeta", default: false },
+      { id: "ws-a", name: "Alpha", default: false },
+      { id: "ws-def", name: "Personal", default: true },
+    ];
+    expect(resolveDefaultWorkspace(unordered)?.id).toBe("ws-def");
+    expect(sortWorkspaces(unordered).map((w) => w.id)).toEqual([
+      "ws-def",
+      "ws-a",
+      "ws-z",
+    ]);
   });
 
   it("respects workspace feature toggles and write workspace IDs", () => {

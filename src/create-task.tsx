@@ -14,6 +14,7 @@ export default function CreateTaskCommand() {
   // Hydrates workspaces, projects, sections & labels synchronously from Raycast Cache
   // and refreshes lightweight metadata asynchronously in the background — zero blocking screen!
   const {
+    me,
     workspaces,
     projects,
     sections,
@@ -53,6 +54,7 @@ export default function CreateTaskCommand() {
     <TaskForm
       mode="create"
       initialTitle={initialTitle}
+      me={me}
       workspaces={workspaces}
       activeWorkspaceId={
         wsState.activeWorkspace?.id ?? partitioner.defaultWorkspaceId

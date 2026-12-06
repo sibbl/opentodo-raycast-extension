@@ -459,6 +459,7 @@ function ProjectTasksScreen({
                   target={
                     <TaskForm
                       mode="create"
+                      me={data.me}
                       initialProjectId={project.id}
                       workspaces={workspaces}
                       activeWorkspaceId={partitioner.getProjectWorkspaceId(

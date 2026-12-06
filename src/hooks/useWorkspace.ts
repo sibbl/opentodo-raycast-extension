@@ -118,10 +118,15 @@ export function useActiveWorkspace(
           activeWorkspace: defaultWorkspace,
         };
       }
+      const prefWs = findWorkspaceByNameOrId(
+        workspaces,
+        getExtensionPreferences().defaultWorkspace,
+      );
+      const fallbackWs = prefWs ?? defaultWorkspace ?? workspaces[0];
       return {
-        selectedId: defaultWorkspace?.id ?? workspaces[0].id,
+        selectedId: fallbackWs.id,
         isAllWorkspaces: false,
-        activeWorkspace: defaultWorkspace ?? workspaces[0],
+        activeWorkspace: fallbackWs,
       };
     }
 

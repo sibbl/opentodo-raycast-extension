@@ -820,6 +820,7 @@ export default function MyTasksCommand({
       target={
         <TaskForm
           mode="create"
+          me={data.me}
           initialProjectId={
             view.startsWith("project_") ? view.slice("project_".length) : null
           }

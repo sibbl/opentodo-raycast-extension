@@ -17,6 +17,7 @@ import type {
   DayPart,
   EnergyLevel,
   Label,
+  MeResponse,
   Project,
   Section,
   Task,
@@ -34,7 +35,12 @@ import {
   getNextWeekSector,
 } from "../lib/dates";
 import { safeText } from "../lib/e2ee";
-import { WorkspacePartitioner, getWriteWorkspaceId } from "../lib/workspaces";
+import {
+  WorkspacePartitioner,
+  getWriteWorkspaceId,
+  resolveDefaultWorkspace,
+  sortWorkspaces,
+} from "../lib/workspaces";
 
 interface TaskFormProps {
   mode: "create" | "edit";
@@ -42,6 +48,7 @@ interface TaskFormProps {
   initialTitle?: string;
   initialProjectId?: string | null;
   initialParentId?: string | null;
+  me?: MeResponse | null;
   workspaces: Workspace[];
   activeWorkspaceId: string;
   projects: Project[];
@@ -62,6 +69,7 @@ export function TaskForm({
   initialTitle = "",
   initialProjectId,
   initialParentId,
+  me,
   workspaces,
   activeWorkspaceId,
   projects,
@@ -75,18 +83,48 @@ export function TaskForm({
 }: TaskFormProps) {
   const { pop } = useNavigation();
 
+  const sortedWorkspaces = useMemo(
+    () => sortWorkspaces(workspaces),
+    [workspaces],
+  );
+
+  // Resolve the default workspace synchronously during render (no useEffect lag!)
   const resolvedDefaultWsId = useMemo(() => {
     if (task) return partitioner.getTaskWorkspaceId(task);
     if (initialProjectId)
       return partitioner.getProjectWorkspaceId(initialProjectId);
-    const match = workspaces.find((w) => w.id === activeWorkspaceId);
-    return match?.id ?? partitioner.defaultWorkspaceId;
-  }, [task, initialProjectId, workspaces, activeWorkspaceId, partitioner]);
+    const activeMatch = sortedWorkspaces.find(
+      (w) => w.id === activeWorkspaceId,
+    );
+    if (activeMatch) return activeMatch.id;
+    return (
+      resolveDefaultWorkspace(sortedWorkspaces)?.id ??
+      partitioner.defaultWorkspaceId
+    );
+  }, [
+    task,
+    initialProjectId,
+    sortedWorkspaces,
+    activeWorkspaceId,
+    partitioner,
+  ]);
 
-  const userTouchedWorkspace = useRef(false);
+  // Only store an override when the user explicitly selects a different workspace.
+  // This prevents Raycast's Form.Dropdown initial mount event from clobbering the default workspace!
+  const [userWorkspaceId, setUserWorkspaceId] = useState<string | null>(null);
+  const workspaceId = useMemo(() => {
+    if (
+      userWorkspaceId &&
+      sortedWorkspaces.some((w) => w.id === userWorkspaceId)
+    ) {
+      return userWorkspaceId;
+    }
+    return resolvedDefaultWsId;
+  }, [userWorkspaceId, sortedWorkspaces, resolvedDefaultWsId]);
+
   const userTypedTitle = useRef(false);
+  const userTouchedBillable = useRef(false);
 
-  const [workspaceId, setWorkspaceId] = useState<string>(resolvedDefaultWsId);
   const [title, setTitle] = useState<string>(
     task ? safeText(task.title) : initialTitle,
   );
@@ -127,17 +165,6 @@ export function TaskForm({
   );
   const [billable, setBillable] = useState<boolean>(Boolean(task?.billable));
 
-  // Sync workspace when async metadata finishes loading (only if user hasn't manually changed it)
-  useEffect(() => {
-    if (
-      !userTouchedWorkspace.current &&
-      resolvedDefaultWsId &&
-      workspaceId !== resolvedDefaultWsId
-    ) {
-      setWorkspaceId(resolvedDefaultWsId);
-    }
-  }, [resolvedDefaultWsId, workspaceId]);
-
   // Apply async clipboard/selection initialTitle only if user hasn't started typing
   useEffect(() => {
     if (
@@ -149,6 +176,11 @@ export function TaskForm({
       setTitle(initialTitle);
     }
   }, [mode, initialTitle, title]);
+
+  const activeWorkspace = useMemo(
+    () => sortedWorkspaces.find((w) => w.id === workspaceId),
+    [sortedWorkspaces, workspaceId],
+  );
 
   const wsProjects = useMemo(
     () =>
@@ -205,17 +237,36 @@ export function TaskForm({
     [],
   );
 
+  // Respect OpenTodo /api/v1/me opt-in feature defaults
+  const showDayParts = me
+    ? Boolean(me.day_parts) || Boolean(task?.day_part)
+    : true;
+  const showEnergy = me
+    ? Boolean(me.energy_levels) || Boolean(task?.energy)
+    : true;
+  const showTimeSectors = me
+    ? Boolean(me.time_sectors) || Boolean(task?.sector)
+    : true;
+
   function handleWorkspaceChange(nextWsId: string) {
-    userTouchedWorkspace.current = true;
-    setWorkspaceId(nextWsId);
+    if (!nextWsId || nextWsId === workspaceId) return;
+    setUserWorkspaceId(nextWsId);
     setProjectId("");
     setSectionId("");
     setSelectedLabels([]);
+    if (mode === "create" && !userTouchedBillable.current) {
+      setBillable(false);
+    }
   }
 
   function handleProjectChange(nextProjectId: string) {
     setProjectId(nextProjectId);
     setSectionId("");
+    // Inherit project.billable default from OpenTodo API when creating a task
+    if (mode === "create" && !userTouchedBillable.current) {
+      const proj = wsProjects.find((p) => p.id === nextProjectId);
+      setBillable(Boolean(proj?.billable));
+    }
   }
 
   async function handleSubmit() {
@@ -256,7 +307,8 @@ export function TaskForm({
     }
 
     const client = getOpenTodoClient();
-    const targetWs = workspaces.find((w) => w.id === workspaceId);
+    const targetWs =
+      activeWorkspace ?? resolveDefaultWorkspace(sortedWorkspaces);
     const writeWsId = getWriteWorkspaceId(targetWs, {
       isScopedToken: client.isWorkspaceScopedToken,
     });
@@ -283,7 +335,6 @@ export function TaskForm({
     const resolvedDayPart: DayPart | null =
       dayPart === "morning" || dayPart === "afternoon" ? dayPart : null;
 
-    // Navigate away immediately for a fluent, zero-blocking experience
     if (mode === "create") {
       const payload: TaskCreateInput = {
         title: cleanTitle,
@@ -349,7 +400,6 @@ export function TaskForm({
           await closeMainWindow();
           await popToRoot({ clearSearchBar: true });
         } else {
-          // Reset title & description immediately so the user can keep adding tasks fluently
           userTypedTitle.current = false;
           setTitle("");
           setDescription("");
@@ -450,16 +500,20 @@ export function TaskForm({
     }
   }
 
+  const navTitleBase =
+    mode === "create"
+      ? initialParentId
+        ? "Add Subtask"
+        : "Create Task"
+      : "Edit Task";
+  const navTitle = activeWorkspace
+    ? `${navTitleBase} · ${activeWorkspace.name}`
+    : navTitleBase;
+
   return (
     <Form
-      isLoading={isLoadingMetadata && workspaces.length === 0}
-      navigationTitle={
-        mode === "create"
-          ? initialParentId
-            ? "Add Subtask"
-            : "Create Task"
-          : "Edit Task"
-      }
+      isLoading={isLoadingMetadata && sortedWorkspaces.length === 0}
+      navigationTitle={navTitle}
       actions={
         <ActionPanel>
           <Action.SubmitForm
@@ -491,14 +545,14 @@ export function TaskForm({
 
       <Form.Separator />
 
-      {!initialParentId && workspaces.length > 1 && (
+      {!initialParentId && sortedWorkspaces.length > 0 && workspaceId && (
         <Form.Dropdown
           id="workspace"
           title="Workspace"
           value={workspaceId}
           onChange={handleWorkspaceChange}
         >
-          {workspaces.map((w) => (
+          {sortedWorkspaces.map((w) => (
             <Form.Dropdown.Item
               key={w.id}
               value={w.id}
@@ -627,42 +681,48 @@ export function TaskForm({
         onChange={setDayPart}
       >
         <Form.Dropdown.Item value="" title="Any Time of Day" />
-        <Form.Dropdown.Item value="morning" title="Morning" />
-        <Form.Dropdown.Item value="afternoon" title="Afternoon" />
+        {showDayParts && <Form.Dropdown.Item value="morning" title="Morning" />}
+        {showDayParts && (
+          <Form.Dropdown.Item value="afternoon" title="Afternoon" />
+        )}
         <Form.Dropdown.Item value="evening" title="This Evening" />
       </Form.Dropdown>
 
-      <Form.Dropdown
-        id="sector"
-        title="Time Sector"
-        value={sector}
-        onChange={setSector}
-      >
-        {sectorOptions.map((opt) => (
-          <Form.Dropdown.Item
-            key={opt.value}
-            value={opt.value}
-            title={opt.title}
-          />
-        ))}
-        {sector && !sectorOptions.some((o) => o.value === sector) && (
-          <Form.Dropdown.Item value={sector} title={sector} />
-        )}
-      </Form.Dropdown>
+      {showTimeSectors && (
+        <Form.Dropdown
+          id="sector"
+          title="Time Sector"
+          value={sector}
+          onChange={setSector}
+        >
+          {sectorOptions.map((opt) => (
+            <Form.Dropdown.Item
+              key={opt.value}
+              value={opt.value}
+              title={opt.title}
+            />
+          ))}
+          {sector && !sectorOptions.some((o) => o.value === sector) && (
+            <Form.Dropdown.Item value={sector} title={sector} />
+          )}
+        </Form.Dropdown>
+      )}
 
       <Form.Separator />
 
-      <Form.Dropdown
-        id="energy"
-        title="Energy Level"
-        value={energy}
-        onChange={setEnergy}
-      >
-        <Form.Dropdown.Item value="" title="None" />
-        <Form.Dropdown.Item value="deep" title="Deep Focus" />
-        <Form.Dropdown.Item value="medium" title="Medium Energy" />
-        <Form.Dropdown.Item value="low" title="Low Energy" />
-      </Form.Dropdown>
+      {showEnergy && (
+        <Form.Dropdown
+          id="energy"
+          title="Energy Level"
+          value={energy}
+          onChange={setEnergy}
+        >
+          <Form.Dropdown.Item value="" title="None" />
+          <Form.Dropdown.Item value="deep" title="Deep Focus" />
+          <Form.Dropdown.Item value="medium" title="Medium Energy" />
+          <Form.Dropdown.Item value="low" title="Low Energy" />
+        </Form.Dropdown>
+      )}
 
       <Form.TextField
         id="estimate"
@@ -684,7 +744,10 @@ export function TaskForm({
         id="billable"
         label="Billable task"
         value={billable}
-        onChange={setBillable}
+        onChange={(val) => {
+          userTouchedBillable.current = true;
+          setBillable(val);
+        }}
       />
     </Form>
   );

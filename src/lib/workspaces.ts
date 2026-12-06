@@ -51,6 +51,15 @@ export const WORKSPACE_FEATURE_LABELS: Record<
   },
 };
 
+export function sortWorkspaces(workspaces: readonly Workspace[]): Workspace[] {
+  return [...workspaces].sort(
+    (a, b) =>
+      Number(Boolean(b.default)) - Number(Boolean(a.default)) ||
+      a.name.localeCompare(b.name) ||
+      a.id.localeCompare(b.id),
+  );
+}
+
 export function resolveDefaultWorkspace(
   workspaces: Workspace[],
 ): Workspace | undefined {
