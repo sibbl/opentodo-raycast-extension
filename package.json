@@ -387,6 +387,8 @@
     "lint": "ray lint",
     "fix-lint": "ray lint --fix",
     "publish": "npx @raycast/api@latest publish",
+    "demo:server": "node scripts/demo-server.mjs",
+    "screenshots": "node scripts/capture-screenshots.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   }

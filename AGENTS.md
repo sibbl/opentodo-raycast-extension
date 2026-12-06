@@ -12,6 +12,7 @@ npm test && npm run typecheck && npm run build && npx eslint src tests
 
 - `npm run fix-lint` runs Prettier + ESLint autofix. Ignore `ray lint`'s network check on `package.json` `author` when running offline/behind a corporate CA; `npx eslint src tests` and `npm run build` are authoritative locally.
 - Reload local macOS Raycast with `npm run dev` (`ray develop`).
+- Store screenshots: follow `.agents/skills/capture-screenshots/SKILL.md` (`npm run screenshots`) to regenerate deterministic `2000×1250` PNGs in `metadata/` via an isolated `opentodo-demo` copy.
 
 ## Architectural Invariants
 
