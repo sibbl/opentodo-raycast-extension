@@ -58,6 +58,108 @@
   ],
   "commands": [
     {
+      "name": "my-tasks",
+      "title": "My Tasks",
+      "subtitle": "OpenTodo",
+      "description": "View Today, Inbox, Upcoming, Anytime, Time Sectors, Someday, Projects, Labels, Saved Views, Completed, and Trash.",
+      "mode": "view",
+      "keywords": [
+        "today",
+        "inbox",
+        "upcoming",
+        "tasks",
+        "todo",
+        "someday",
+        "sectors",
+        "views"
+      ],
+      "preferences": [
+        {
+          "name": "defaultView",
+          "type": "dropdown",
+          "required": false,
+          "default": "today",
+          "title": "Default View",
+          "description": "Which built-in view opens by default.",
+          "data": [
+            { "title": "Today", "value": "today" },
+            { "title": "Inbox", "value": "inbox" },
+            { "title": "Upcoming", "value": "upcoming" },
+            { "title": "Anytime (Available)", "value": "anytime" },
+            { "title": "Time Sectors", "value": "sectors" },
+            { "title": "Someday", "value": "someday" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "quick-add",
+      "title": "Quick Add Task",
+      "subtitle": "OpenTodo",
+      "description": "Quickly capture a task with OpenTodo's 10-language natural language parser (dates, #project, @label, p1-p4, +duration, ~energy, reminders, recurrence).",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "text",
+          "placeholder": "e.g. Call mum tomorrow 6pm p2 #Family @phone +15m",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "description",
+          "placeholder": "Notes (optional)",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "workspace",
+          "placeholder": "Workspace override (optional)",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "preferences": [
+        {
+          "name": "closeMainWindow",
+          "type": "checkbox",
+          "required": false,
+          "default": false,
+          "title": "Close Window",
+          "label": "Close Raycast immediately after triggering",
+          "description": "Close the Raycast window while the task is created in the background."
+        }
+      ]
+    },
+    {
+      "name": "create-task",
+      "title": "Create Task",
+      "subtitle": "OpenTodo",
+      "description": "Create a task with full OpenTodo fields: workspace, project, section, due, hard deadline, start/someday, day part, time sector, energy, estimate, recurrence, and labels.",
+      "mode": "view",
+      "preferences": [
+        {
+          "name": "defaultTitle",
+          "type": "dropdown",
+          "required": false,
+          "default": "none",
+          "title": "Prefill Title From",
+          "description": "Optionally prefill the task title from your clipboard or current selection.",
+          "data": [
+            { "title": "None", "value": "none" },
+            { "title": "Clipboard", "value": "clipboard" },
+            { "title": "Selected Text", "value": "selection" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "projects",
+      "title": "Projects & Reusable Lists",
+      "subtitle": "OpenTodo",
+      "description": "Browse, create, and manage workspace-scoped projects, sub-projects, sections, project notes, and reusable lists.",
+      "mode": "view"
+    },
+    {
       "name": "switch-workspace",
       "title": "Switch Workspace",
       "subtitle": "OpenTodo",
@@ -73,7 +175,7 @@
   "devDependencies": {
     "@raycast/eslint-config": "^2.0.0",
     "@types/node": "^22.15.0",
-    "@types/react": "^19.0.10",
+    "@types/react": "19.0.10",
     "eslint": "^9.25.0",
     "prettier": "^3.5.3",
     "typescript": "^5.8.3",
