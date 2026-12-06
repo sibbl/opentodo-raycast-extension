@@ -285,6 +285,71 @@
       "mode": "view"
     }
   ],
+  "tools": [
+    {
+      "name": "get-workspaces",
+      "title": "Get Workspaces",
+      "description": "List accessible OpenTodo workspaces, the currently active workspace, and per-workspace feature toggles."
+    },
+    {
+      "name": "get-tasks",
+      "title": "Get Tasks",
+      "description": "List OpenTodo tasks scoped to a workspace, built-in view (today, inbox, upcoming, anytime, someday, sectors, completed), project, or OpenTodo filter query."
+    },
+    {
+      "name": "create-task",
+      "title": "Create Task",
+      "description": "Create a new OpenTodo task using natural language parsing (Quick Add) or explicit structured fields in a specific or active workspace."
+    },
+    {
+      "name": "update-task",
+      "title": "Update Task",
+      "description": "Update an existing OpenTodo task's title, description, due date/time, hard deadline, start/someday, priority, day part, energy, time sector, or estimate."
+    },
+    {
+      "name": "complete-task",
+      "title": "Complete or Reopen Task",
+      "description": "Mark an OpenTodo task completed (advancing recurring tasks) or reopen a completed task."
+    },
+    {
+      "name": "get-projects",
+      "title": "Get Projects",
+      "description": "List OpenTodo projects and reusable lists in a workspace."
+    },
+    {
+      "name": "get-notes",
+      "title": "Get Notes",
+      "description": "Search and read standalone notes and daily notes in a workspace."
+    },
+    {
+      "name": "create-note",
+      "title": "Create or Append Note",
+      "description": "Create a standalone note or append to today's Daily Note in a workspace."
+    },
+    {
+      "name": "get-habits",
+      "title": "Get Habits",
+      "description": "List OpenTodo habits with streak, strength, kept ratio, targets, amounts, and today's status."
+    },
+    {
+      "name": "log-habit",
+      "title": "Log Habit",
+      "description": "Log an OpenTodo habit as done, tiny, skipped, clear, or increment its countable daily amount."
+    },
+    {
+      "name": "manage-timer",
+      "title": "Manage Time Tracker",
+      "description": "Check the currently running OpenTodo timer/Focus session, start tracking a task, or stop the active timer."
+    },
+    {
+      "name": "get-objectives",
+      "title": "Get Objectives",
+      "description": "List OpenTodo quarterly or weekly objectives."
+    }
+  ],
+  "ai": {
+    "instructions": "OpenTodo separates work into isolated Workspaces. Always call get-workspaces first if the user mentions a workspace name or if you are unsure which workspace is active. Respect workspace boundaries when reading or creating tasks, projects, notes, and habits. Priority polarity in OpenTodo is 1 (highest / P1) through 4 (no priority / P4). OpenTodo distinguishes do-on due dates, hard deadlines, start/someday deferrals, and coarse time sectors (YYYY-Www, YYYY-MM, YYYY-Qn). Habits support full done, tiny (2-min fallback), skipped (preserves streak), and countable amounts."
+  },
   "dependencies": {
     "@raycast/api": "^1.95.0",
     "@raycast/utils": "^1.19.1",

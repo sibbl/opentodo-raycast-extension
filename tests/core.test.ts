@@ -265,6 +265,16 @@ describe("Filter Query Engine", () => {
   });
 });
 
+import {
+  formatDeadlineCountdown,
+  formatDurationMinutes,
+  getEffectiveDayPart,
+  isSectorCarriedOver,
+  isTaskInToday,
+  isTaskOverdue,
+} from "../src/lib/dates";
+import { executeQuickAdd } from "../src/lib/quick-add";
+
 describe("Notes helpers", () => {
   it("extracts links, finds backlinks, and expands template placeholders", () => {
     const notes: Note[] = [
@@ -281,5 +291,97 @@ describe("Notes helpers", () => {
 
     const expanded = expandNoteTemplate("# {{title}} — {{date}} ({{weekday}})", "Standup", new Date("2026-12-06T09:30:00"));
     expect(expanded).toBe("# Standup — 2026-12-06 (Sunday)");
+  });
+});
+
+describe("Date, Sector, Day Part & Deadline helpers", () => {
+  it("evaluates deadlines, day parts, today visibility, and carried-over sectors", () => {
+    expect(formatDeadlineCountdown("2026-12-04", "2026-12-06")).toEqual({ label: "2d over", severity: "overdue" });
+    expect(formatDeadlineCountdown("2026-12-06", "2026-12-06")).toEqual({ label: "Deadline today", severity: "today" });
+    expect(formatDeadlineCountdown("2026-12-09", "2026-12-06")).toEqual({ label: "3d left", severity: "soon" });
+
+    expect(getEffectiveDayPart({ id: "1", title: "A", evening: true, day_part: "morning" })).toBe("evening");
+    expect(getEffectiveDayPart({ id: "2", title: "B", due: { date: "2026-12-06", time: "09:30" } })).toBe("morning");
+    expect(getEffectiveDayPart({ id: "3", title: "C", due: { date: "2026-12-06", time: "14:00" } })).toBe("afternoon");
+    expect(getEffectiveDayPart({ id: "4", title: "D", due: { date: "2026-12-06", time: "19:00" } })).toBe("evening");
+
+    expect(isTaskInToday({ id: "5", title: "Deferred", start: "2026-12-10", due: { date: "2026-12-06" } }, "2026-12-06")).toBe(false);
+    expect(isTaskInToday({ id: "6", title: "Deadline today", deadline: "2026-12-06" }, "2026-12-06")).toBe(true);
+    expect(isTaskOverdue({ id: "7", title: "Late", due: { date: "2026-12-05" } }, "2026-12-06")).toBe(true);
+
+    expect(isSectorCarriedOver("2025-W01", new Date("2026-12-06T12:00:00"))).toBe(true);
+    expect(isSectorCarriedOver("2027-Q1", new Date("2026-12-06T12:00:00"))).toBe(false);
+    expect(formatDurationMinutes(95)).toBe("1h 35m");
+  });
+});
+
+describe("Quick Add pipeline", () => {
+  it("parses NLP, creates workspace-scoped missing labels, sets reuse=true on reusable projects, and logs spent time", async () => {
+    const calls: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
+    const fakeFetch = vi.fn().mockImplementation(async (url: string, init: RequestInit) => {
+      const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      calls.push({ url, method: init.method ?? "GET", body });
+
+      if (url.endsWith("/api/v1/quick-add/parse")) {
+        return new Response(
+          JSON.stringify({
+            title: "Buy oat milk",
+            fields: {
+              project_id: "p-groceries",
+              priority: 2,
+              labels: [{ name: "organic" }],
+              spent_minutes: 10,
+              links: ["https://example.com/milk"],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/api/v1/labels")) {
+        return new Response(JSON.stringify({ id: "l-new", name: "organic", workspace_id: "ws-home" }), {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.includes("/api/v1/tasks?") || url.endsWith("/api/v1/tasks")) {
+        return new Response(JSON.stringify({ id: "t-reused", title: "Buy oat milk", reused: "reopened" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ id: "ok" }), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    const client = new OpenTodoClient({
+      serverUrl: "https://todo.example.com",
+      apiToken: "ot_test",
+      fetchImpl: fakeFetch,
+    });
+
+    const res = await executeQuickAdd(client, {
+      line: "Buy oat milk #Groceries @organic p2 10m/30m https://example.com/milk",
+      workspace: { id: "ws-home", name: "Home", default: false },
+      workspaceProjects: [{ id: "p-groceries", name: "Groceries", reusable: true, workspace_id: "ws-home" }],
+      workspaceLabels: [],
+    });
+
+    expect(res.task.reused).toBe("reopened");
+    expect(res.createdLabels).toEqual(["organic"]);
+    expect(res.loggedMinutes).toBe(10);
+    expect(res.attachedLinks).toBe(1);
+
+    const labelCall = calls.find((c) => c.url.endsWith("/api/v1/labels"));
+    expect(labelCall?.body).toMatchObject({ name: "organic", workspace_id: "ws-home" });
+
+    const taskCall = calls.find((c) => c.url.includes("/api/v1/tasks"));
+    expect(taskCall?.body).toMatchObject({
+      title: "Buy oat milk",
+      project_id: "p-groceries",
+      reuse: true,
+      labels: ["l-new"],
+    });
   });
 });

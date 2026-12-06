@@ -26,6 +26,7 @@ import { useOpenTodoData } from "./hooks/useOpenTodoData";
 import { getFocusedTaskId, useActiveWorkspace } from "./hooks/useWorkspace";
 import {
   formatDueLabel,
+  formatDurationMinutes,
   formatSectorLabel,
   getEffectiveDayPart,
   getLocalToday,
@@ -64,6 +65,169 @@ type SortMode =
 
 interface MyTasksPreferences {
   defaultView?: BuiltInView;
+}
+
+function CreateLabelForm({
+  workspaceId,
+  workspaces,
+  onCreated,
+}: {
+  workspaceId: string;
+  workspaces: { id: string; name: string; default?: boolean }[];
+  onCreated: () => Promise<void>;
+}) {
+  const { pop } = useNavigation();
+  const [name, setName] = useState("");
+  const [color, setColor] = useState("#2563eb");
+
+  async function handleSubmit() {
+    if (!name.trim()) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Label name is required",
+      });
+      return;
+    }
+    try {
+      const client = getOpenTodoClient();
+      const ws = workspaces.find((w) => w.id === workspaceId);
+      const writeWsId = getWriteWorkspaceId(ws, {
+        isScopedToken: client.isWorkspaceScopedToken,
+      });
+      await client.createLabel({
+        name: name.trim(),
+        color,
+        ...(writeWsId ? { workspace_id: writeWsId } : {}),
+      });
+      await showToast({
+        style: Toast.Style.Success,
+        title: `Created label @${name.trim()}`,
+        message: ws?.name,
+      });
+      await onCreated();
+      pop();
+    } catch (err) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Failed to create label",
+        message: formatErrorMessage(err),
+      });
+    }
+  }
+
+  return (
+    <Form
+      navigationTitle="Create Label"
+      actions={
+        <ActionPanel>
+          <Action.SubmitForm
+            title="Create Label"
+            icon={Icon.Tag}
+            onSubmit={handleSubmit}
+          />
+        </ActionPanel>
+      }
+    >
+      <Form.TextField
+        id="name"
+        title="Label Name"
+        placeholder="e.g. urgent, errands, waiting"
+        value={name}
+        onChange={setName}
+        autoFocus
+      />
+      <Form.Dropdown id="color" title="Color" value={color} onChange={setColor}>
+        <Form.Dropdown.Item value="#2563eb" title="Blue" />
+        <Form.Dropdown.Item value="#059669" title="Emerald" />
+        <Form.Dropdown.Item value="#7c3aed" title="Purple" />
+        <Form.Dropdown.Item value="#ea580c" title="Orange" />
+        <Form.Dropdown.Item value="#dc2626" title="Red" />
+        <Form.Dropdown.Item value="#475569" title="Slate" />
+      </Form.Dropdown>
+    </Form>
+  );
+}
+
+function CreateSavedViewForm({
+  workspaceId,
+  workspaces,
+  onCreated,
+}: {
+  workspaceId: string;
+  workspaces: { id: string; name: string; default?: boolean }[];
+  onCreated: () => Promise<void>;
+}) {
+  const { pop } = useNavigation();
+  const [name, setName] = useState("");
+  const [query, setQuery] = useState("p1 & !blocked");
+
+  async function handleSubmit() {
+    if (!name.trim() || !query.trim()) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Name and filter query are required",
+      });
+      return;
+    }
+    try {
+      const client = getOpenTodoClient();
+      const ws = workspaces.find((w) => w.id === workspaceId);
+      const writeWsId = getWriteWorkspaceId(ws, {
+        isScopedToken: client.isWorkspaceScopedToken,
+      });
+      await client.createView({
+        name: name.trim(),
+        query: query.trim(),
+        kind: "list",
+        ...(writeWsId ? { workspace_id: writeWsId } : {}),
+      });
+      await showToast({
+        style: Toast.Style.Success,
+        title: `Saved view "${name.trim()}" created`,
+        message: ws?.name,
+      });
+      await onCreated();
+      pop();
+    } catch (err) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Failed to create saved view",
+        message: formatErrorMessage(err),
+      });
+    }
+  }
+
+  return (
+    <Form
+      navigationTitle="Create Saved View"
+      actions={
+        <ActionPanel>
+          <Action.SubmitForm
+            title="Create Saved View"
+            icon={Icon.Filter}
+            onSubmit={handleSubmit}
+          />
+        </ActionPanel>
+      }
+    >
+      <Form.TextField
+        id="name"
+        title="View Name"
+        placeholder="e.g. Deep Work High Priority"
+        value={name}
+        onChange={setName}
+        autoFocus
+      />
+      <Form.TextField
+        id="query"
+        title="Filter Query"
+        placeholder="e.g. (p1 | p2) & energy: deep & available"
+        value={query}
+        onChange={setQuery}
+      />
+      <Form.Description text="Supports &, |, !, (), #project, ##project, @label, p1-p4, overdue, available, energy:, sector:, workspace:, and custom fields." />
+    </Form>
+  );
 }
 
 function LogWinForm({
@@ -324,6 +488,19 @@ export default function MyTasksCommand({
         .filter((t) => isTaskCompletedToday(t, today))
         .sort((a, b) => (b.completed_at ?? 0) - (a.completed_at ?? 0));
 
+      const totalPlannedMin = todayOpen.reduce(
+        (sum, t) => sum + (t.estimate_minutes ?? 0),
+        0,
+      );
+      const closedLimit = data.me?.closed_list?.limit;
+      const todayMetaParts: string[] = [`${generalTodayTasks.length}`];
+      if (totalPlannedMin > 0)
+        todayMetaParts.push(
+          `${formatDurationMinutes(totalPlannedMin)} planned today`,
+        );
+      if (closedLimit && closedLimit > 0)
+        todayMetaParts.push(`Today limit: ${todayOpen.length}/${closedLimit}`);
+
       const result: TaskGroup[] = [];
       if (focusTasks.length > 0)
         result.push({ title: "Today's Focus", tasks: sortTasks(focusTasks) });
@@ -334,7 +511,11 @@ export default function MyTasksCommand({
       if (afternoonTasks.length > 0)
         result.push({ title: "Afternoon", tasks: sortTasks(afternoonTasks) });
       if (generalTodayTasks.length > 0)
-        result.push({ title: "Today", tasks: sortTasks(generalTodayTasks) });
+        result.push({
+          title: "Today",
+          subtitle: todayMetaParts.join(" · "),
+          tasks: sortTasks(generalTodayTasks),
+        });
       if (eveningTasks.length > 0)
         result.push({ title: "This Evening", tasks: sortTasks(eveningTasks) });
       if (blockedTasks.length > 0)
@@ -666,6 +847,44 @@ export default function MyTasksCommand({
     />
   );
 
+  const quickCreateOrgActions = (
+    <>
+      <Action.Push
+        title="Create Label in Workspace"
+        icon={Icon.Tag}
+        target={
+          <CreateLabelForm
+            workspaceId={strictWsId}
+            workspaces={workspaces}
+            onCreated={async () => {
+              await revalidate();
+            }}
+          />
+        }
+      />
+      <Action.Push
+        title="Create Saved Filter View"
+        icon={Icon.Filter}
+        target={
+          <CreateSavedViewForm
+            workspaceId={strictWsId}
+            workspaces={workspaces}
+            onCreated={async () => {
+              await revalidate();
+            }}
+          />
+        }
+      />
+      <Action.CreateQuicklink
+        title={`Create Quicklink to "${viewTitle}"`}
+        quicklink={{
+          name: `OpenTodo · ${viewTitle}`,
+          link: `raycast://extensions/sibbl/opentodo/my-tasks?context=${encodeURIComponent(JSON.stringify({ view }))}`,
+        }}
+      />
+    </>
+  );
+
   const navTitle = formatWorkspaceTitle(
     sortMode === "default" ? viewTitle : `${viewTitle} (${sortMode})`,
     wsState.activeWorkspace?.name,
@@ -815,6 +1034,7 @@ export default function MyTasksCommand({
               {createTaskAction}
               {logWinAction}
               {sortAction}
+              {quickCreateOrgActions}
               <WorkspaceSwitcherAction
                 workspaces={workspaces}
                 selectedId={wsState.selectedId}
@@ -870,6 +1090,7 @@ export default function MyTasksCommand({
                     {createTaskAction}
                     {logWinAction}
                     {sortAction}
+                    {quickCreateOrgActions}
                     {view === "trash" && (
                       <Action
                         title="Empty Entire Trash"
