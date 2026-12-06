@@ -203,6 +203,81 @@
       "keywords": ["streak", "routine", "daily", "tiny", "tracker"]
     },
     {
+      "name": "time-tracker",
+      "title": "Time Tracking & Focus",
+      "subtitle": "OpenTodo",
+      "description": "View running timers and Focus sessions, start/stop time tracking, log manual entries, and inspect daily totals.",
+      "mode": "view",
+      "keywords": ["timer", "pomodoro", "focus", "stopwatch", "hours"]
+    },
+    {
+      "name": "toggle-timer",
+      "title": "Stop / Start Timer",
+      "subtitle": "OpenTodo",
+      "description": "Stop the currently running OpenTodo timer immediately, or open Time Tracking to start one.",
+      "mode": "no-view"
+    },
+    {
+      "name": "objectives",
+      "title": "Objectives, Review & Away",
+      "subtitle": "OpenTodo",
+      "description": "Manage Quarterly and Weekly Objectives, view workspace activity and quick stats, and toggle Away mode.",
+      "mode": "view",
+      "keywords": ["goals", "quarter", "week", "review", "stats", "away", "vacation"]
+    },
+    {
+      "name": "routines",
+      "title": "Routines & Automations",
+      "subtitle": "OpenTodo",
+      "description": "Trigger OpenTodo multi-step routines, review or apply AI proposals, and undo recent routine runs.",
+      "mode": "view",
+      "keywords": ["automation", "rules", "proposals", "ai", "undo"]
+    },
+    {
+      "name": "search",
+      "title": "Search Everywhere",
+      "subtitle": "OpenTodo",
+      "description": "Search across tasks, notes, projects, labels, and saved views, or run live OpenTodo filter queries.",
+      "mode": "view",
+      "keywords": ["find", "filter", "query", "search"]
+    },
+    {
+      "name": "menu-bar",
+      "title": "Menu Bar Tasks & Timer",
+      "subtitle": "OpenTodo",
+      "description": "Show your running OpenTodo timer, pinned focus task, today's tasks, pending habits, and quick workspace switcher in the menu bar.",
+      "mode": "menu-bar",
+      "interval": "5m",
+      "preferences": [
+        {
+          "name": "hideCount",
+          "type": "checkbox",
+          "required": false,
+          "default": false,
+          "title": "Hide Task Count",
+          "label": "Hide task count in the menu bar",
+          "description": "Only show the OpenTodo icon unless a timer is running or a task is pinned."
+        },
+        {
+          "name": "showHabits",
+          "type": "checkbox",
+          "required": false,
+          "default": true,
+          "title": "Show Pending Habits",
+          "label": "Include today's pending habits in menu bar dropdown",
+          "description": "Allow logging habits as Done or Tiny directly from the menu bar."
+        },
+        {
+          "name": "maxTaskWidth",
+          "type": "textfield",
+          "required": false,
+          "default": "38",
+          "title": "Max Title Width",
+          "description": "Maximum character width for task titles in the menu bar."
+        }
+      ]
+    },
+    {
       "name": "switch-workspace",
       "title": "Switch Workspace",
       "subtitle": "OpenTodo",
