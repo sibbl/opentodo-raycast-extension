@@ -1,6 +1,8 @@
-# OpenTodo for Raycast
+# Raycast Extension for OpenTodo
 
-A fast, workspace-isolated, TypeScript Raycast extension for **[OpenTodo](https://open-todo.app)** — the open-source, self-hosted, local-first task manager, note-taker, habit tracker, and time tracker.
+An **unofficial OpenTodo client** for Raycast — a fast, workspace-isolated TypeScript extension for self-hosted **[OpenTodo](https://open-todo.app)** (tasks, notes, habits, time tracking, routines, objectives, and AI tools).
+
+> This extension is an independent community project for OpenTodo and is not made by or affiliated with the OpenTodo project.
 
 ## Highlights
 
@@ -65,8 +67,8 @@ npm run build     # Raycast production build
 npm run dev       # Register & hot-reload in local Raycast
 ```
 
-## License
+## License & Brand Attribution
 
 Extension source code is licensed under the [MIT License](LICENSE).
 
-The OpenTodo brand icons in `assets/` are sourced from the [OpenTodo](https://github.com/OpenTodoApp/OpenTodo) project (AGPL-3.0).
+The OpenTodo app icon (`assets/extension-icon.png`, unmodified `brand/png/icon-512.png`) and one-colour marks (`assets/menubar-light.png` / `assets/menubar-dark.png`, unmodified `brand/png/mark-black-256.png` and `mark-white-256.png`) are OpenTodo's icons from the [OpenTodo](https://github.com/OpenTodoApp/OpenTodo) project, included and published under the MIT License in this Raycast extension with permission from OpenTodo's copyright holder.

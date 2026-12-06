@@ -9,8 +9,9 @@ Regenerates reproducible `2000×1250px` PNG screenshots in `metadata/` without t
 
 ## Prerequisites
 
-- macOS with `Raycast.app` running, `python3` with Pillow (`PIL`), and Screen Recording permission granted to the terminal host running `screencapture`.
-- If Screen Recording is not granted, run with `--interactive` and use Raycast's built-in **Take Screenshot** (`⌘⇧S`).
+- macOS with `Raycast.app` running and `python3` with Pillow (`PIL`).
+- For fully hands-free capture (`npm run screenshots`), Screen Recording permission must be enabled for the terminal app running the command (`System Settings → Privacy & Security → Screen & System Audio Recording`).
+- Without Screen Recording permission (or to use Raycast's own wallpaper & dev-banner hiding), use `--interactive` with Raycast's built-in **Capture Window** command.
 
 ## Procedure
 
@@ -18,20 +19,23 @@ Regenerates reproducible `2000×1250px` PNG screenshots in `metadata/` without t
    ```bash
    npm run screenshots
    ```
-   This starts `scripts/demo-server.mjs` (`http://127.0.0.1:18787`), registers an isolated temporary `opentodo-demo` copy with pre-filled demo preferences, opens each target command via `raycast://`, captures the Raycast window, frames each onto a `2000×1250px` canvas in `metadata/`, and deletes `opentodo-demo` when done.
+   This starts `scripts/demo-server.mjs` (`http://127.0.0.1:18787`), builds an isolated temporary `opentodo-demo` copy pre-wired to the demo server, opens each of the 6 commands via `raycast://`, captures Raycast's **Main Window**, frames each onto a `2000×1250px` OpenTodo slate-to-emerald PNG in `metadata/`, and deletes `opentodo-demo` when done.
+   - If the preflight check reports Screen Recording is unavailable, run:
+     ```bash
+     npm run screenshots -- --interactive
+     ```
+     Open each printed `raycast://` command, trigger Raycast's **Capture Window** with **Save to Metadata** checked — screenshots are live-synced from the temp copy straight into `metadata/` — then press `Ctrl+C` to clean up.
    - Pass `--delay 2500` if any view needs extra render time.
-   - Pass `--interactive` to keep `opentodo-demo` + mock server alive for manual `⌘⇧S` captures.
 
-2. Verify dimensions and file list:
+2. Verify dimensions and count (Raycast Store allows 1–6 PNGs at `2000×1250`):
    ```bash
    sips -g pixelWidth -g pixelHeight metadata/*.png
    ```
-   Every image must report `pixelWidth: 2000` and `pixelHeight: 1250` (at most 6 files for the Raycast Store).
 
-3. Visually inspect every generated image in `metadata/` using `read_file`:
-   - Confirm zero loading spinners, zero error states, zero empty preference prompts, and zero personal data (must show only demo data: *Personal* / *Work* / *Family* workspaces, *Home Studio*, *Morning Run*, etc.).
-   - Confirm `~/.config/raycast/extensions/opentodo-demo` was removed so no duplicate demo extension remains in Raycast.
+3. Visually inspect every PNG in `metadata/` with `read_file`:
+   - Confirm zero loading spinners, zero error states, zero preference prompts, and zero personal data (must show only demo data: *Personal* / *Work* / *Family* workspaces, *Home Studio*, *Morning Run*, etc.).
+   - Confirm `~/.config/raycast/extensions/opentodo-demo` no longer exists.
 
 ## Customizing Demo Data
 
-Edit `scripts/demo-server.mjs` (all dates are generated relative to `today`) or adjust the `SHOTS` list in `scripts/capture-screenshots.mjs` (max 6 screenshots for Raycast Store).
+Edit `scripts/demo-server.mjs` (all dates are relative to `today`) or adjust the `SHOTS` array in `scripts/capture-screenshots.mjs`.

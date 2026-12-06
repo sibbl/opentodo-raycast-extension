@@ -9,6 +9,7 @@
 import http from "node:http";
 
 const portArgIdx = process.argv.indexOf("--port");
+const VERBOSE = process.argv.includes("--verbose") || process.env.DEBUG === "1";
 const PORT = Number(
   (portArgIdx !== -1 ? process.argv[portArgIdx + 1] : undefined) ||
     process.env.OPENTODO_DEMO_PORT ||
@@ -708,6 +709,9 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://127.0.0.1:${PORT}`);
   const p = url.pathname;
   const method = req.method || "GET";
+  if (VERBOSE) {
+    console.log(`[demo] ${method} ${p}`);
+  }
 
   if (p === "/api/v1/health" || p === "/healthz") {
     return sendJson(res, 200, { status: "ok", version: "1.9.0-demo" });

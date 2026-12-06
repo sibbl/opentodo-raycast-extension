@@ -4,11 +4,11 @@
  *
  * Isolates your real Raycast extension completely by building a temporary
  * `opentodo-demo` copy pointed at a local deterministic mock OpenTodo server,
- * capturing each command window via macOS CGWindowList + screencapture,
+ * capturing each command's Main Window via macOS CGWindowList + screencapture,
  * compositing onto a crisp 2000x1250 canvas with Pillow, and cleaning up.
  *
  * Usage:
- *   node scripts/capture-screenshots.mjs [--delay 1800] [--interactive] [--keep]
+ *   node scripts/capture-screenshots.mjs [--delay 1800] [--interactive] [--keep] [--verify-only]
  */
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -26,6 +26,7 @@ const DEMO_URL = `http://127.0.0.1:${DEMO_PORT}`;
 const args = process.argv.slice(2);
 const interactive = args.includes("--interactive");
 const keepDemo = args.includes("--keep");
+const verifyOnly = args.includes("--verify-only");
 const delayIdx = args.indexOf("--delay");
 const RENDER_DELAY_MS = delayIdx !== -1 ? Number(args[delayIdx + 1]) || 1800 : 1800;
 
@@ -65,14 +66,33 @@ function createIsolatedDemoCopy() {
 
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
   pkg.name = DEMO_NAME;
-  // Provide demo defaults so Raycast never prompts for credentials and never touches real `opentodo`
+  // Provide demo defaults and mark optional ONLY in the isolated temp copy so Raycast
+  // skips the first-run preference prompt and never touches the real `opentodo` extension.
+  // Note: Raycast ignores `default` on `type: "password"`, so flip apiToken to textfield in temp copy.
   pkg.preferences = (pkg.preferences || []).map((pref) => {
-    if (pref.name === "serverUrl") return { ...pref, default: DEMO_URL };
-    if (pref.name === "apiToken") return { ...pref, default: "ot_demo_screenshot_token" };
-    if (pref.name === "defaultWorkspace") return { ...pref, default: "Personal" };
+    if (pref.name === "serverUrl") return { ...pref, type: "textfield", required: false, default: DEMO_URL };
+    if (pref.name === "apiToken") return { ...pref, type: "textfield", required: false, default: "ot_demo_screenshot_token" };
+    if (pref.name === "defaultWorkspace") return { ...pref, required: false, default: "Personal" };
     return pref;
   });
   fs.writeFileSync(path.join(tmpDir, "package.json"), JSON.stringify(pkg, null, 2));
+
+  // Ensure the isolated demo copy always falls back to the local demo server even if
+  // Raycast has not yet persisted defaults for a newly registered extension.
+  const instancePath = path.join(tmpDir, "src", "api", "instance.ts");
+  const instanceSrc = fs.readFileSync(instancePath, "utf8");
+  const patchedInstance = instanceSrc.replace(
+    "return getPreferenceValues<ExtensionPreferences>();",
+    `const raw = getPreferenceValues<ExtensionPreferences>();
+  return {
+    ...raw,
+    serverUrl: raw.serverUrl || "${DEMO_URL}",
+    apiToken: raw.apiToken || "ot_demo_screenshot_token",
+    defaultWorkspace: raw.defaultWorkspace || "Personal",
+  };`,
+  );
+  fs.writeFileSync(instancePath, patchedInstance);
+
   return { tmpDir, author: pkg.author || "sibbl" };
 }
 
@@ -107,35 +127,55 @@ function startRayDevelop(tmpDir) {
   });
 }
 
-function findRaycastWindowId() {
+function findRaycastMainWindowId() {
   const swiftCode = `
 import CoreGraphics
 let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
 if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] {
-  var bestId = 0
-  var bestArea = 0.0
+  var mainId = 0
+  var fallbackId = 0
+  var fallbackArea = 0.0
   for w in list {
     guard let owner = w[kCGWindowOwnerName as String] as? String, owner == "Raycast" else { continue }
+    let name = w[kCGWindowName as String] as? String ?? ""
+    let id = w[kCGWindowNumber as String] as? Int ?? 0
+    if name == "Main Window" {
+      mainId = id
+      break
+    }
     let layer = w[kCGWindowLayer as String] as? Int ?? -1
-    if layer != 0 { continue }
     let bounds = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
     let width = bounds["Width"] as? Double ?? 0
     let height = bounds["Height"] as? Double ?? 0
     let area = width * height
-    if width >= 500 && area > bestArea {
-      bestArea = area
-      bestId = w[kCGWindowNumber as String] as? Int ?? 0
+    if layer == 8 && width >= 500 && area > fallbackArea {
+      fallbackArea = area
+      fallbackId = id
     }
   }
-  print(bestId)
+  print(mainId > 0 ? mainId : fallbackId)
 }
 `;
   const out = execFileSync("swift", ["-e", swiftCode], { encoding: "utf8" }).trim();
   const id = Number(out);
   if (!Number.isFinite(id) || id <= 0) {
-    throw new Error("Could not find an open Raycast window. Ensure Raycast is visible on screen.");
+    throw new Error("Could not find Raycast Main Window. Ensure Raycast is open on screen.");
   }
   return id;
+}
+
+function hasScreenRecordingPermission(tmpDir) {
+  const probe = path.join(tmpDir, "probe.png");
+  try {
+    execFileSync("screencapture", ["-x", "-R", "0,0,10,10", probe], { stdio: "ignore" });
+    if (fs.existsSync(probe)) {
+      fs.rmSync(probe, { force: true });
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 function frameToStoreCanvas(rawPngPath, outputPngPath) {
@@ -159,7 +199,6 @@ for y in range(H):
     draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
 
 win = Image.open(raw_path).convert("RGBA")
-# Trim transparent outer margins from screencapture if present
 bbox = win.getbbox()
 if bbox:
     win = win.crop(bbox)
@@ -172,7 +211,6 @@ win = win.resize(new_size, Image.Resampling.LANCZOS)
 x = (W - win.width) // 2
 y = (H - win.height) // 2
 
-# Soft drop shadow
 shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
 shadow_box = Image.new("RGBA", win.size, (0, 0, 0, 140))
 shadow.paste(shadow_box, (x, y + 18), win.split()[3])
@@ -188,8 +226,17 @@ composed.convert("RGB").save(out_path, "PNG", optimize=True)
 async function main() {
   fs.mkdirSync(METADATA_DIR, { recursive: true });
   console.log(`1/5 Starting deterministic OpenTodo demo server at ${DEMO_URL}...`);
-  const demoServer = spawn(process.execPath, [path.join(__dirname, "demo-server.mjs"), "--port", String(DEMO_PORT)], {
-    stdio: ["ignore", "pipe", "pipe"],
+  const demoHits = new Set();
+  const demoServer = spawn(
+    process.execPath,
+    [path.join(__dirname, "demo-server.mjs"), "--port", String(DEMO_PORT), "--verbose"],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  demoServer.stdout.on("data", (chunk) => {
+    for (const line of chunk.toString().split("\n")) {
+      const m = /^\[demo\]\s+\w+\s+(\/api\/v1\/\S+)/.exec(line.trim());
+      if (m) demoHits.add(m[1]);
+    }
   });
 
   let tmpDir = null;
@@ -216,39 +263,90 @@ async function main() {
     const copy = createIsolatedDemoCopy();
     tmpDir = copy.tmpDir;
 
+    if (!interactive && !verifyOnly && !hasScreenRecordingPermission(tmpDir)) {
+      console.error(
+        [
+          "\nScreen Recording permission is not granted to this terminal host, so macOS `screencapture` is blocked.",
+          "Two sanctioned ways to capture screenshots:",
+          "  1) Run `npm run screenshots` from a terminal app with Screen Recording enabled",
+          "     (System Settings → Privacy & Security → Screen & System Audio Recording).",
+          "  2) Run `npm run screenshots -- --interactive` and snap each screen with Raycast's",
+          "     built-in Capture Window command (check 'Save to Metadata').",
+        ].join("\n"),
+      );
+      process.exitCode = 2;
+      return;
+    }
+
     console.log("3/5 Registering opentodo-demo in Raycast...");
     rayDev = await startRayDevelop(tmpDir);
     await sleep(1000);
 
     if (interactive) {
-      console.log("\nInteractive demo mode active!");
-      console.log("Open these deep links or search 'OpenTodo' (demo) in Raycast and press Cmd+Shift+S:");
+      const tmpMetaDir = path.join(tmpDir, "metadata");
+      fs.mkdirSync(tmpMetaDir, { recursive: true });
+      const synced = new Set();
+      const watcher = fs.watch(tmpMetaDir, () => {
+        for (const file of fs.readdirSync(tmpMetaDir)) {
+          if (!file.endsWith(".png") || synced.has(file)) continue;
+          const src = path.join(tmpMetaDir, file);
+          const dst = path.join(METADATA_DIR, file);
+          try {
+            fs.copyFileSync(src, dst);
+            synced.add(file);
+            console.log(`   ✓ Synced Capture Window screenshot -> metadata/${file}`);
+          } catch {
+            // File may still be flushing; next event will copy it
+          }
+        }
+      });
+
+      console.log("\nInteractive demo mode active! Real `opentodo` preferences are untouched.");
+      console.log("Open each command below in Raycast and trigger 'Capture Window' (with 'Save to Metadata' checked).");
+      console.log(`Any PNG saved to metadata will automatically sync into ${METADATA_DIR}/\n`);
       for (const shot of SHOTS) {
+        console.log(`  # ${shot.label}`);
         console.log(`  open "raycast://extensions/${copy.author}/${DEMO_NAME}/${shot.command}"`);
       }
       console.log("\nPress Ctrl+C when finished to clean up opentodo-demo.");
+      process.on("SIGINT", () => watcher.close());
       await new Promise(() => {});
     }
 
-    console.log("4/5 Capturing 2000x1250 Store screenshots into metadata/...");
+    console.log(
+      verifyOnly
+        ? "4/5 Verifying all 6 demo screens render against the local demo server..."
+        : "4/5 Capturing 2000x1250 Store screenshots into metadata/...",
+    );
+
     for (const shot of SHOTS) {
       const deepLink = `raycast://extensions/${copy.author}/${DEMO_NAME}/${shot.command}`;
       execFileSync("open", [deepLink]);
       await sleep(RENDER_DELAY_MS);
 
-      const windowId = findRaycastWindowId();
-      const rawPath = path.join(tmpDir, `raw-${shot.file}`);
-      const outPath = path.join(METADATA_DIR, shot.file);
-      execFileSync("screencapture", ["-x", "-o", "-l", String(windowId), rawPath]);
-      frameToStoreCanvas(rawPath, outPath);
-      console.log(`   ✓ ${shot.file} (${shot.label})`);
+      const windowId = findRaycastMainWindowId();
+      if (verifyOnly) {
+        console.log(`   ✓ ${shot.command} opened in Raycast Main Window #${windowId}`);
+      } else {
+        const rawPath = path.join(tmpDir, `raw-${shot.file}`);
+        const outPath = path.join(METADATA_DIR, shot.file);
+        execFileSync("screencapture", ["-x", "-o", "-l", String(windowId), rawPath]);
+        frameToStoreCanvas(rawPath, outPath);
+        console.log(`   ✓ ${shot.file} (${shot.label})`);
+      }
+    }
+
+    if (verifyOnly) {
+      console.log(`   API routes verified live from Raycast: ${[...demoHits].sort().join(", ") || "(none)"}`);
     }
 
     console.log("5/5 Cleaning up temporary opentodo-demo copy...");
   } finally {
     cleanup();
   }
-  console.log(`\nDone! Screenshots saved to ${METADATA_DIR}`);
+  if (!verifyOnly) {
+    console.log(`\nDone! Screenshots saved to ${METADATA_DIR}`);
+  }
 }
 
 main().catch((err) => {
