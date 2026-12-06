@@ -254,7 +254,7 @@
       "name": "menu-bar",
       "title": "Menu Bar Tasks & Timer",
       "subtitle": "OpenTodo",
-      "description": "Show your running OpenTodo timer, pinned focus task, today's tasks, pending habits, and quick workspace switcher in the menu bar.",
+      "description": "Show customizable OpenTodo lists, saved views, projects, habits, running timers, and workspace switcher in the menu bar.",
       "mode": "menu-bar",
       "interval": "5m",
       "preferences": [
@@ -264,17 +264,17 @@
           "required": false,
           "default": false,
           "title": "Hide Task Count",
-          "label": "Hide task count in the menu bar",
+          "label": "Hide count in the menu bar",
           "description": "Only show the OpenTodo icon unless a timer is running or a task is pinned."
         },
         {
-          "name": "showHabits",
+          "name": "showNextTask",
           "type": "checkbox",
           "required": false,
-          "default": true,
-          "title": "Show Pending Habits",
-          "label": "Include today's pending habits in menu bar dropdown",
-          "description": "Allow logging habits as Done or Tiny directly from the menu bar."
+          "default": false,
+          "title": "Show Next Task Title",
+          "label": "Display the top item from your primary section in the menu bar",
+          "description": "Shows the first task/habit title from your active title-count section instead of just a number."
         },
         {
           "name": "maxTaskWidth",
@@ -285,6 +285,14 @@
           "description": "Maximum character width for task titles in the menu bar."
         }
       ]
+    },
+    {
+      "name": "configure-menu-bar",
+      "title": "Customize Menu Bar Sections",
+      "subtitle": "OpenTodo",
+      "description": "Enable, disable, reorder, and add OpenTodo projects, saved views, labels, or custom filters to your menu bar.",
+      "mode": "view",
+      "keywords": ["menu bar", "menubar", "sections", "order", "layout", "customize"]
     },
     {
       "name": "switch-workspace",

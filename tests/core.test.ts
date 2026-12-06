@@ -290,6 +290,15 @@ import {
   isTaskOverdue,
 } from "../src/lib/dates";
 import { executeQuickAdd } from "../src/lib/quick-add";
+import {
+  addMenuBarSection,
+  getDefaultMenuBarConfig,
+  moveMenuBarSection,
+  removeMenuBarSection,
+  selectPrimaryMenuBarView,
+  setMenuBarCountSection,
+  toggleMenuBarSection,
+} from "../src/lib/menu-bar-config";
 
 describe("Notes helpers", () => {
   it("extracts links, finds backlinks, and expands template placeholders", () => {
@@ -399,5 +408,46 @@ describe("Quick Add pipeline", () => {
       reuse: true,
       labels: ["l-new"],
     });
+  });
+});
+
+describe("Menu Bar section configuration", () => {
+  it("supports toggling, reordering, adding/removing custom project/view sections, and quick-switching primary view", () => {
+    let cfg = getDefaultMenuBarConfig();
+    expect(cfg.sections.find((s) => s.id === "today")?.enabled).toBe(true);
+    expect(cfg.sections.find((s) => s.id === "inbox")?.enabled).toBe(false);
+
+    // Toggle Inbox on and move it up above Today
+    cfg = toggleMenuBarSection(cfg, "inbox");
+    expect(cfg.sections.find((s) => s.id === "inbox")?.enabled).toBe(true);
+    const todayIdxBefore = cfg.sections.findIndex((s) => s.id === "today");
+    cfg = moveMenuBarSection(cfg, "inbox", "up");
+    expect(cfg.sections.findIndex((s) => s.id === "inbox")).toBe(todayIdxBefore);
+
+    // Add a custom project section and make it the count source
+    cfg = addMenuBarSection(cfg, {
+      id: "project_p1",
+      type: "project",
+      title: "Groceries",
+      targetId: "p1",
+      limit: 12,
+    });
+    cfg = setMenuBarCountSection(cfg, "project_p1");
+    expect(cfg.countSectionId).toBe("project_p1");
+    expect(cfg.sections.some((s) => s.id === "project_p1" && s.enabled)).toBe(true);
+
+    // Quick-switch primary view to Inbox disables other task views but keeps habits & timer
+    cfg = selectPrimaryMenuBarView(cfg, { id: "inbox", type: "inbox", title: "Inbox", builtin: true });
+    expect(cfg.countSectionId).toBe("inbox");
+    expect(cfg.sections.find((s) => s.id === "inbox")?.enabled).toBe(true);
+    expect(cfg.sections.find((s) => s.id === "today")?.enabled).toBe(false);
+    expect(cfg.sections.find((s) => s.id === "project_p1")?.enabled).toBe(false);
+    expect(cfg.sections.find((s) => s.id === "habits")?.enabled).toBe(true);
+
+    // Removing custom section works, built-in cannot be removed
+    cfg = removeMenuBarSection(cfg, "project_p1");
+    expect(cfg.sections.some((s) => s.id === "project_p1")).toBe(false);
+    cfg = removeMenuBarSection(cfg, "today");
+    expect(cfg.sections.some((s) => s.id === "today")).toBe(true);
   });
 });
