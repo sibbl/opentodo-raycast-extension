@@ -160,6 +160,49 @@
       "mode": "view"
     },
     {
+      "name": "notes",
+      "title": "Notes & Daily Note",
+      "subtitle": "OpenTodo",
+      "description": "Browse, preview, edit, append, and convert standalone notes, daily notes, templates, and backlinks in your active workspace.",
+      "mode": "view",
+      "keywords": ["daily", "journal", "markdown", "templates", "wiki", "notes"]
+    },
+    {
+      "name": "quick-note",
+      "title": "Quick Capture Note",
+      "subtitle": "OpenTodo",
+      "description": "Instantly create a standalone note in your active workspace, or type 'daily' as the title to append to today's Daily Note.",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "title",
+          "placeholder": "Note title (or 'daily')",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "body",
+          "placeholder": "Markdown content (optional)",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "workspace",
+          "placeholder": "Workspace override (optional)",
+          "type": "text",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "habits",
+      "title": "Habits",
+      "subtitle": "OpenTodo",
+      "description": "Track OpenTodo habits with streaks, strength, tiny versions, flexible targets, countable amounts, and check-in notes.",
+      "mode": "view",
+      "keywords": ["streak", "routine", "daily", "tiny", "tracker"]
+    },
+    {
       "name": "switch-workspace",
       "title": "Switch Workspace",
       "subtitle": "OpenTodo",
