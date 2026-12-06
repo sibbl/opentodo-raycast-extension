@@ -3,6 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getExtensionPreferences } from "../api/instance";
 import type { Workspace } from "../api/types";
 import {
+  readCachedActiveWorkspaceId,
+  readCachedFocusedTaskId,
+  writeCachedActiveWorkspaceId,
+  writeCachedFocusedTaskId,
+} from "../lib/cache";
+import {
   ALL_WORKSPACES_ID,
   findWorkspaceByNameOrId,
   resolveDefaultWorkspace,
@@ -12,18 +18,32 @@ const ACTIVE_WORKSPACE_KEY = "opentodo:active-workspace-id";
 const FOCUSED_TASK_KEY = "opentodo:focused-task-id";
 
 export async function getStoredWorkspaceId(): Promise<string | undefined> {
-  return LocalStorage.getItem<string>(ACTIVE_WORKSPACE_KEY);
+  const cached = readCachedActiveWorkspaceId();
+  if (cached) return cached;
+  const val = await LocalStorage.getItem<string>(ACTIVE_WORKSPACE_KEY);
+  if (val) writeCachedActiveWorkspaceId(val);
+  return val;
 }
 
 export async function setStoredWorkspaceId(workspaceId: string): Promise<void> {
+  writeCachedActiveWorkspaceId(workspaceId);
   await LocalStorage.setItem(ACTIVE_WORKSPACE_KEY, workspaceId);
 }
 
+export function getCachedFocusedTaskIdSync(): string | undefined {
+  return readCachedFocusedTaskId();
+}
+
 export async function getFocusedTaskId(): Promise<string | undefined> {
-  return LocalStorage.getItem<string>(FOCUSED_TASK_KEY);
+  const cached = readCachedFocusedTaskId();
+  if (cached) return cached;
+  const val = await LocalStorage.getItem<string>(FOCUSED_TASK_KEY);
+  if (val) writeCachedFocusedTaskId(val);
+  return val;
 }
 
 export async function setFocusedTaskId(taskId: string | null): Promise<void> {
+  writeCachedFocusedTaskId(taskId);
   if (!taskId) {
     await LocalStorage.removeItem(FOCUSED_TASK_KEY);
   } else {
@@ -50,14 +70,22 @@ export function useActiveWorkspace(
   options?: { allowAll?: boolean; overrideWorkspaceId?: string },
 ): ActiveWorkspaceState {
   const allowAll = options?.allowAll ?? false;
-  const [storedId, setStoredId] = useState<string | undefined>(undefined);
-  const [isLoaded, setIsLoaded] = useState(false);
+  // Hydrate synchronously on frame 0 from Raycast Cache to prevent flicker
+  const [storedId, setStoredId] = useState<string | undefined>(() =>
+    readCachedActiveWorkspaceId(),
+  );
+  const [isLoaded, setIsLoaded] = useState<boolean>(() =>
+    Boolean(readCachedActiveWorkspaceId()),
+  );
 
   useEffect(() => {
     let cancelled = false;
-    getStoredWorkspaceId().then((val) => {
+    LocalStorage.getItem<string>(ACTIVE_WORKSPACE_KEY).then((val) => {
       if (!cancelled) {
-        setStoredId(val);
+        if (val) {
+          writeCachedActiveWorkspaceId(val);
+          setStoredId(val);
+        }
         setIsLoaded(true);
       }
     });
@@ -74,7 +102,7 @@ export function useActiveWorkspace(
   const resolved = useMemo(() => {
     if (workspaces.length === 0) {
       return {
-        selectedId: "",
+        selectedId: storedId ?? "",
         isAllWorkspaces: false,
         activeWorkspace: undefined,
       };
@@ -90,7 +118,6 @@ export function useActiveWorkspace(
           activeWorkspace: defaultWorkspace,
         };
       }
-      // Strictly workspace-scoped commands fall back to default workspace
       return {
         selectedId: defaultWorkspace?.id ?? workspaces[0].id,
         isAllWorkspaces: false,
@@ -109,7 +136,6 @@ export function useActiveWorkspace(
       }
     }
 
-    // Check extension preference `defaultWorkspace`
     const prefWs = findWorkspaceByNameOrId(
       workspaces,
       getExtensionPreferences().defaultWorkspace,
@@ -138,7 +164,8 @@ export function useActiveWorkspace(
 
   const setActiveWorkspace = useCallback(async (workspaceId: string) => {
     setStoredId(workspaceId);
-    await setStoredWorkspaceId(workspaceId);
+    writeCachedActiveWorkspaceId(workspaceId);
+    await LocalStorage.setItem(ACTIVE_WORKSPACE_KEY, workspaceId);
   }, []);
 
   return {

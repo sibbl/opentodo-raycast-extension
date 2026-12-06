@@ -1,35 +1,18 @@
 import { showToast, Toast } from "@raycast/api";
 import { useCachedPromise } from "@raycast/utils";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { formatErrorMessage, isOpenTodoApiError } from "../api/errors";
 import { getOpenTodoClient } from "../api/instance";
-import type {
-  CustomFieldDef,
-  Label,
-  MeResponse,
-  Note,
-  Project,
-  SavedView,
-  Section,
-  Task,
-  TimeEntry,
-  Workspace,
-} from "../api/types";
+import {
+  OpenTodoCoreSnapshot,
+  patchCachedSnapshot,
+  readCachedSnapshot,
+  writeCachedSnapshot,
+} from "../lib/cache";
 import { computeTaskAvailability, TaskAvailabilityMap } from "../lib/urgency";
 import { WorkspacePartitioner } from "../lib/workspaces";
 
-export interface OpenTodoCoreSnapshot {
-  me: MeResponse | null;
-  workspaces: Workspace[];
-  projects: Project[];
-  sections: Section[];
-  labels: Label[];
-  tasks: Task[];
-  views: SavedView[];
-  fields: CustomFieldDef[];
-  notes: Note[];
-  runningEntry: TimeEntry | null;
-}
+export type { OpenTodoCoreSnapshot };
 
 async function safeCall<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
   try {
@@ -76,7 +59,7 @@ export async function fetchOpenTodoSnapshot(
     safeCall(() => client.getRunningTimeEntry(), { entry: null }),
   ]);
 
-  return {
+  const snapshot: OpenTodoCoreSnapshot = {
     me,
     workspaces,
     projects,
@@ -88,18 +71,34 @@ export async function fetchOpenTodoSnapshot(
     notes,
     runningEntry: runningRes.entry ?? null,
   };
+  writeCachedSnapshot(snapshot, includeDeleted);
+  return snapshot;
 }
+
+export type OptimisticUpdater = (
+  prev: OpenTodoCoreSnapshot,
+) => OpenTodoCoreSnapshot;
+export type OptimisticMutator = <R>(
+  apiPromise: Promise<R>,
+  updater: OptimisticUpdater,
+  options?: { revalidateAfter?: boolean },
+) => Promise<R>;
 
 export function useOpenTodoData(options?: {
   includeDeleted?: boolean;
   silentError?: boolean;
 }) {
   const includeDeleted = options?.includeDeleted ?? false;
+  const initialData = useMemo(
+    () => readCachedSnapshot(includeDeleted),
+    [includeDeleted],
+  );
 
   const { data, isLoading, error, revalidate, mutate } = useCachedPromise(
     async (withDeleted: boolean) => fetchOpenTodoSnapshot(withDeleted),
     [includeDeleted],
     {
+      initialData,
       keepPreviousData: true,
       onError: (err) => {
         if (!options?.silentError) {
@@ -111,6 +110,26 @@ export function useOpenTodoData(options?: {
         }
       },
     },
+  );
+
+  /**
+   * Applies an instant 0ms optimistic update to the UI + synchronous cache, runs the API call
+   * in the background, rolls back cleanly on error, and optionally refreshes silently afterward.
+   */
+  const optimisticMutate: OptimisticMutator = useCallback(
+    async <R>(
+      apiPromise: Promise<R>,
+      updater: OptimisticUpdater,
+      opts?: { revalidateAfter?: boolean },
+    ): Promise<R> => {
+      patchCachedSnapshot(updater);
+      return mutate(apiPromise, {
+        optimisticUpdate: (prev) => (prev ? updater(prev) : prev),
+        rollbackOnError: true,
+        shouldRevalidateAfter: opts?.revalidateAfter ?? false,
+      });
+    },
+    [mutate],
   );
 
   const partitioner = useMemo(() => {
@@ -125,10 +144,13 @@ export function useOpenTodoData(options?: {
 
   return {
     data,
-    isLoading,
+    /** Only report loading when we have NO cached data yet, so background refreshes never flash spinners */
+    isLoading: isLoading && !data,
+    isRefreshing: isLoading,
     error,
     revalidate,
     mutate,
+    optimisticMutate,
     partitioner,
     availability,
   };

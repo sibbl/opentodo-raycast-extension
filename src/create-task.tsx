@@ -1,35 +1,34 @@
-import {
-  Clipboard,
-  Detail,
-  getPreferenceValues,
-  getSelectedText,
-} from "@raycast/api";
+import { Clipboard, getPreferenceValues, getSelectedText } from "@raycast/api";
 import { useEffect, useState } from "react";
-import { formatErrorMessage } from "./api/errors";
 import { TaskForm } from "./components/TaskForm";
-import { useOpenTodoData } from "./hooks/useOpenTodoData";
 import { useActiveWorkspace } from "./hooks/useWorkspace";
+import { useWorkspaceMetadata } from "./hooks/useWorkspaceMetadata";
 
 interface CreateTaskPreferences {
   defaultTitle?: "none" | "clipboard" | "selection";
+  shouldCloseMainWindow?: boolean;
 }
 
 export default function CreateTaskCommand() {
   const cmdPrefs = getPreferenceValues<CreateTaskPreferences>();
-  const { data, isLoading, error, revalidate, partitioner } = useOpenTodoData();
-  const workspaces = data?.workspaces ?? [];
+  // Hydrates workspaces, projects, sections & labels synchronously from Raycast Cache
+  // and refreshes lightweight metadata asynchronously in the background — zero blocking screen!
+  const {
+    workspaces,
+    projects,
+    sections,
+    labels,
+    partitioner,
+    hasCache,
+    isRefreshing,
+  } = useWorkspaceMetadata();
   const wsState = useActiveWorkspace(workspaces, { allowAll: false });
-  const [initialTitle, setInitialTitle] = useState<string | null>(
-    cmdPrefs.defaultTitle && cmdPrefs.defaultTitle !== "none" ? null : "",
-  );
+  const [initialTitle, setInitialTitle] = useState<string>("");
 
   useEffect(() => {
     let cancelled = false;
     async function loadInitialTitle() {
-      if (!cmdPrefs.defaultTitle || cmdPrefs.defaultTitle === "none") {
-        setInitialTitle("");
-        return;
-      }
+      if (!cmdPrefs.defaultTitle || cmdPrefs.defaultTitle === "none") return;
       try {
         const text =
           cmdPrefs.defaultTitle === "selection"
@@ -41,7 +40,7 @@ export default function CreateTaskCommand() {
           );
         }
       } catch {
-        if (!cancelled) setInitialTitle("");
+        // Ignore if selection/clipboard unavailable
       }
     }
     loadInitialTitle();
@@ -49,20 +48,6 @@ export default function CreateTaskCommand() {
       cancelled = true;
     };
   }, [cmdPrefs.defaultTitle]);
-
-  if (error && !data) {
-    return (
-      <Detail
-        markdown={`# Could not connect to OpenTodo\n\n${formatErrorMessage(error)}`}
-      />
-    );
-  }
-
-  if (isLoading || !data || !partitioner || initialTitle === null) {
-    return (
-      <Detail isLoading markdown="Loading OpenTodo workspaces and projects…" />
-    );
-  }
 
   return (
     <TaskForm
@@ -72,13 +57,13 @@ export default function CreateTaskCommand() {
       activeWorkspaceId={
         wsState.activeWorkspace?.id ?? partitioner.defaultWorkspaceId
       }
-      projects={data.projects}
-      sections={data.sections}
-      labels={data.labels}
+      projects={projects}
+      sections={sections}
+      labels={labels}
       partitioner={partitioner}
-      onSaved={async () => {
-        await revalidate();
-      }}
+      isLoadingMetadata={!hasCache && isRefreshing}
+      isRootCommand
+      shouldCloseMainWindow={Boolean(cmdPrefs.shouldCloseMainWindow)}
     />
   );
 }

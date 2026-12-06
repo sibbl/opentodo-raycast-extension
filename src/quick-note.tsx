@@ -2,6 +2,8 @@ import { Clipboard, LaunchProps, open, showToast, Toast } from "@raycast/api";
 import { formatErrorMessage } from "./api/errors";
 import { getExtensionPreferences, getOpenTodoClient } from "./api/instance";
 import { getStoredWorkspaceId } from "./hooks/useWorkspace";
+import { fetchWorkspaceMetadata } from "./hooks/useWorkspaceMetadata";
+import { patchCachedSnapshot, readCachedMetadata } from "./lib/cache";
 import { getLocalToday } from "./lib/dates";
 import { getNoteWebUrl } from "./lib/urls";
 import {
@@ -39,26 +41,28 @@ export default async function QuickNoteCommand(
 
   try {
     const client = getOpenTodoClient();
-    const [workspaces, projects, storedWsId] = await Promise.all([
-      client.listWorkspaces(),
-      client.listProjects(),
+    const cachedMeta = readCachedMetadata();
+    const [meta, storedWsId] = await Promise.all([
+      cachedMeta && cachedMeta.workspaces.length > 0
+        ? Promise.resolve(cachedMeta)
+        : fetchWorkspaceMetadata(),
       getStoredWorkspaceId(),
     ]);
 
     const argWs = findWorkspaceByNameOrId(
-      workspaces,
+      meta.workspaces,
       props.arguments.workspace,
     );
     const storedWs =
       storedWsId && storedWsId !== ALL_WORKSPACES_ID
-        ? workspaces.find((w) => w.id === storedWsId)
+        ? meta.workspaces.find((w) => w.id === storedWsId)
         : undefined;
     const prefWs = findWorkspaceByNameOrId(
-      workspaces,
+      meta.workspaces,
       extPrefs.defaultWorkspace,
     );
     const targetWs =
-      argWs ?? storedWs ?? prefWs ?? resolveDefaultWorkspace(workspaces);
+      argWs ?? storedWs ?? prefWs ?? resolveDefaultWorkspace(meta.workspaces);
     const writeWsId = getWriteWorkspaceId(targetWs, {
       isScopedToken: client.isWorkspaceScopedToken,
     });
@@ -66,7 +70,11 @@ export default async function QuickNoteCommand(
     if (titleArg.toLowerCase() === "daily") {
       const today = getLocalToday();
       const notes = await client.listNotes();
-      const partitioner = new WorkspacePartitioner(workspaces, projects, []);
+      const partitioner = new WorkspacePartitioner(
+        meta.workspaces,
+        meta.projects,
+        [],
+      );
       const wsId = targetWs?.id ?? partitioner.defaultWorkspaceId;
       const existingDaily = partitioner
         .filterNotes(notes, wsId)
@@ -88,6 +96,10 @@ export default async function QuickNoteCommand(
           ...(bodyArg ? { description: bodyArg } : {}),
           ...(writeWsId ? { workspace_id: writeWsId } : {}),
         });
+        patchCachedSnapshot((prev) => ({
+          ...prev,
+          notes: [created, ...prev.notes],
+        }));
         noteId = created.id;
         toast.title = `Created Daily Note (${today})`;
       }
@@ -111,6 +123,10 @@ export default async function QuickNoteCommand(
       ...(bodyArg ? { description: bodyArg } : {}),
       ...(writeWsId ? { workspace_id: writeWsId } : {}),
     });
+    patchCachedSnapshot((prev) => ({
+      ...prev,
+      notes: [created, ...prev.notes],
+    }));
 
     const url = getNoteWebUrl(extPrefs.serverUrl, created.id);
     toast.style = Toast.Style.Success;

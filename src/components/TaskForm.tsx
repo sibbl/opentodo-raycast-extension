@@ -1,14 +1,16 @@
 import {
   Action,
   ActionPanel,
+  closeMainWindow,
   Form,
   Icon,
+  popToRoot,
   showToast,
   Toast,
   useNavigation,
 } from "@raycast/api";
 import { format } from "date-fns";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatErrorMessage } from "../api/errors";
 import { getOpenTodoClient } from "../api/instance";
 import type {
@@ -23,6 +25,7 @@ import type {
   TaskPriority,
   Workspace,
 } from "../api/types";
+import { patchCachedSnapshot } from "../lib/cache";
 import {
   getCurrentMonthSector,
   getCurrentQuarterSector,
@@ -45,7 +48,12 @@ interface TaskFormProps {
   sections: Section[];
   labels: Label[];
   partitioner: WorkspacePartitioner;
-  onSaved: (task: Task) => Promise<void>;
+  /** Optional subtle metadata loading hint when cold-starting with no cache */
+  isLoadingMetadata?: boolean;
+  /** True when rendered as the root Create Task command (pops to root / closes window on submit) */
+  isRootCommand?: boolean;
+  shouldCloseMainWindow?: boolean;
+  onSaved?: (task: Task) => void | Promise<void>;
 }
 
 export function TaskForm({
@@ -60,11 +68,14 @@ export function TaskForm({
   sections,
   labels,
   partitioner,
+  isLoadingMetadata = false,
+  isRootCommand = false,
+  shouldCloseMainWindow = false,
   onSaved,
 }: TaskFormProps) {
   const { pop } = useNavigation();
 
-  const initialWsId = useMemo(() => {
+  const resolvedDefaultWsId = useMemo(() => {
     if (task) return partitioner.getTaskWorkspaceId(task);
     if (initialProjectId)
       return partitioner.getProjectWorkspaceId(initialProjectId);
@@ -72,7 +83,10 @@ export function TaskForm({
     return match?.id ?? partitioner.defaultWorkspaceId;
   }, [task, initialProjectId, workspaces, activeWorkspaceId, partitioner]);
 
-  const [workspaceId, setWorkspaceId] = useState<string>(initialWsId);
+  const userTouchedWorkspace = useRef(false);
+  const userTypedTitle = useRef(false);
+
+  const [workspaceId, setWorkspaceId] = useState<string>(resolvedDefaultWsId);
   const [title, setTitle] = useState<string>(
     task ? safeText(task.title) : initialTitle,
   );
@@ -112,7 +126,29 @@ export function TaskForm({
     task?.labels ?? [],
   );
   const [billable, setBillable] = useState<boolean>(Boolean(task?.billable));
-  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Sync workspace when async metadata finishes loading (only if user hasn't manually changed it)
+  useEffect(() => {
+    if (
+      !userTouchedWorkspace.current &&
+      resolvedDefaultWsId &&
+      workspaceId !== resolvedDefaultWsId
+    ) {
+      setWorkspaceId(resolvedDefaultWsId);
+    }
+  }, [resolvedDefaultWsId, workspaceId]);
+
+  // Apply async clipboard/selection initialTitle only if user hasn't started typing
+  useEffect(() => {
+    if (
+      mode === "create" &&
+      !userTypedTitle.current &&
+      initialTitle &&
+      !title
+    ) {
+      setTitle(initialTitle);
+    }
+  }, [mode, initialTitle, title]);
 
   const wsProjects = useMemo(
     () =>
@@ -170,6 +206,7 @@ export function TaskForm({
   );
 
   function handleWorkspaceChange(nextWsId: string) {
+    userTouchedWorkspace.current = true;
     setWorkspaceId(nextWsId);
     setProjectId("");
     setSectionId("");
@@ -182,7 +219,8 @@ export function TaskForm({
   }
 
   async function handleSubmit() {
-    if (!title.trim()) {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
       await showToast({
         style: Toast.Style.Failure,
         title: "Title is required",
@@ -241,47 +279,95 @@ export function TaskForm({
           ? format(startDate, "yyyy-MM-dd")
           : null;
 
-    // OpenTodo API rule: evening is boolean & mutually exclusive with day_part ("morning" | "afternoon" | null)
     const evening = dayPart === "evening";
     const resolvedDayPart: DayPart | null =
       dayPart === "morning" || dayPart === "afternoon" ? dayPart : null;
 
-    setIsSubmitting(true);
-    try {
-      if (mode === "create") {
-        const payload: TaskCreateInput = {
-          title: title.trim(),
-          priority: Number(priority) as TaskPriority,
-          ...(description.trim() ? { description: description.trim() } : {}),
-          ...(projectId
-            ? { project_id: projectId }
-            : writeWsId
-              ? { workspace_id: writeWsId }
-              : {}),
-          ...(sectionId ? { section_id: sectionId } : {}),
-          ...(initialParentId ? { parent_id: initialParentId } : {}),
-          ...(due ? { due } : {}),
-          ...(deadline ? { deadline } : {}),
-          ...(start ? { start } : {}),
-          ...(evening
-            ? { evening: true }
-            : resolvedDayPart
-              ? { day_part: resolvedDayPart }
-              : {}),
-          ...(energy ? { energy: energy as EnergyLevel } : {}),
-          ...(sector ? { sector } : {}),
-          ...(parsedEstimate
-            ? { estimate_minutes: Math.round(parsedEstimate) }
+    // Navigate away immediately for a fluent, zero-blocking experience
+    if (mode === "create") {
+      const payload: TaskCreateInput = {
+        title: cleanTitle,
+        priority: Number(priority) as TaskPriority,
+        ...(description.trim() ? { description: description.trim() } : {}),
+        ...(projectId
+          ? { project_id: projectId }
+          : writeWsId
+            ? { workspace_id: writeWsId }
             : {}),
-          ...(recurrence.trim() ? { recurrence: recurrence.trim() } : {}),
-          ...(selectedLabels.length > 0 ? { labels: selectedLabels } : {}),
-          ...(billable ? { billable: true } : {}),
-          ...(targetProject?.reusable ? { reuse: true } : {}),
-        };
+        ...(sectionId ? { section_id: sectionId } : {}),
+        ...(initialParentId ? { parent_id: initialParentId } : {}),
+        ...(due ? { due } : {}),
+        ...(deadline ? { deadline } : {}),
+        ...(start ? { start } : {}),
+        ...(evening
+          ? { evening: true }
+          : resolvedDayPart
+            ? { day_part: resolvedDayPart }
+            : {}),
+        ...(energy ? { energy: energy as EnergyLevel } : {}),
+        ...(sector ? { sector } : {}),
+        ...(parsedEstimate
+          ? { estimate_minutes: Math.round(parsedEstimate) }
+          : {}),
+        ...(recurrence.trim() ? { recurrence: recurrence.trim() } : {}),
+        ...(selectedLabels.length > 0 ? { labels: selectedLabels } : {}),
+        ...(billable ? { billable: true } : {}),
+        ...(targetProject?.reusable ? { reuse: true } : {}),
+      };
 
+      const optimisticTask: Task = {
+        id: `temp-${Date.now()}`,
+        title: cleanTitle,
+        description: payload.description ?? null,
+        project_id: payload.project_id ?? null,
+        section_id: payload.section_id ?? null,
+        parent_id: payload.parent_id ?? null,
+        workspace_id: payload.workspace_id ?? targetWs?.id ?? null,
+        priority: payload.priority,
+        due: payload.due ?? null,
+        deadline: payload.deadline ?? null,
+        start: payload.start ?? null,
+        evening: payload.evening,
+        day_part: payload.day_part ?? null,
+        energy: payload.energy ?? null,
+        sector: payload.sector ?? null,
+        estimate_minutes: payload.estimate_minutes ?? null,
+        recurrence: payload.recurrence ?? null,
+        labels: payload.labels ?? [],
+        billable: payload.billable,
+        created_at: Date.now(),
+        position: Date.now(),
+      };
+
+      patchCachedSnapshot((prev) => ({
+        ...prev,
+        tasks: [...prev.tasks, optimisticTask],
+      }));
+
+      if (isRootCommand) {
+        if (shouldCloseMainWindow) {
+          await closeMainWindow();
+          await popToRoot({ clearSearchBar: true });
+        } else {
+          // Reset title & description immediately so the user can keep adding tasks fluently
+          userTypedTitle.current = false;
+          setTitle("");
+          setDescription("");
+        }
+      } else {
+        pop();
+      }
+
+      try {
         const created = await client.createTask(payload, {
           defaultReminder: Boolean(due),
         });
+        patchCachedSnapshot((prev) => ({
+          ...prev,
+          tasks: prev.tasks
+            .filter((t) => t.id !== optimisticTask.id && t.id !== created.id)
+            .concat(created),
+        }));
         const msg =
           created.reused === "reopened"
             ? "Reopened existing item on reusable list"
@@ -293,54 +379,80 @@ export function TaskForm({
 
         await showToast({
           style: Toast.Style.Success,
-          title: created.reused ? "Reusable List Updated" : "Task Created",
+          title: created.reused
+            ? `Reusable list: ${created.title}`
+            : `Added: ${created.title}`,
           message: msg,
         });
-        await onSaved(created);
-        pop();
-      } else if (task) {
-        const patch: TaskPatchInput = {
-          title: title.trim(),
-          description: description,
-          project_id: projectId || null,
-          section_id: sectionId || null,
-          workspace_id: projectId ? null : (writeWsId ?? null),
-          priority: Number(priority) as TaskPriority,
-          due,
-          deadline,
-          start,
-          evening,
-          day_part: resolvedDayPart,
-          energy: (energy || null) as EnergyLevel | null,
-          sector: sector || null,
-          estimate_minutes: parsedEstimate ? Math.round(parsedEstimate) : null,
-          recurrence: recurrence.trim() || null,
-          labels: selectedLabels,
-          billable,
-        };
+        await onSaved?.(created);
+      } catch (err) {
+        patchCachedSnapshot((prev) => ({
+          ...prev,
+          tasks: prev.tasks.filter((t) => t.id !== optimisticTask.id),
+        }));
+        await showToast({
+          style: Toast.Style.Failure,
+          title: "Failed to create task",
+          message: formatErrorMessage(err),
+        });
+      }
+    } else if (task) {
+      const patch: TaskPatchInput = {
+        title: cleanTitle,
+        description,
+        project_id: projectId || null,
+        section_id: sectionId || null,
+        workspace_id: projectId ? null : (writeWsId ?? null),
+        priority: Number(priority) as TaskPriority,
+        due,
+        deadline,
+        start,
+        evening,
+        day_part: resolvedDayPart,
+        energy: (energy || null) as EnergyLevel | null,
+        sector: sector || null,
+        estimate_minutes: parsedEstimate ? Math.round(parsedEstimate) : null,
+        recurrence: recurrence.trim() || null,
+        labels: selectedLabels,
+        billable,
+      };
 
+      const optimisticUpdated: Task = { ...task, ...patch };
+      patchCachedSnapshot((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === task.id ? optimisticUpdated : t,
+        ),
+      }));
+      pop();
+
+      try {
         const updated = await client.updateTask(task.id, patch, {
           ifMatch: task.body_version ?? undefined,
         });
+        patchCachedSnapshot((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) => (t.id === updated.id ? updated : t)),
+        }));
         await showToast({ style: Toast.Style.Success, title: "Task Updated" });
-        await onSaved(updated);
-        pop();
+        await onSaved?.(updated);
+      } catch (err) {
+        patchCachedSnapshot((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) => (t.id === task.id ? task : t)),
+        }));
+        await showToast({
+          style: Toast.Style.Failure,
+          title: "Failed to update task",
+          message: formatErrorMessage(err),
+        });
       }
-    } catch (err) {
-      await showToast({
-        style: Toast.Style.Failure,
-        title:
-          mode === "create" ? "Failed to create task" : "Failed to update task",
-        message: formatErrorMessage(err),
-      });
-    } finally {
-      setIsSubmitting(false);
     }
   }
 
   return (
     <Form
-      isLoading={isSubmitting}
+      isLoading={isLoadingMetadata && workspaces.length === 0}
       navigationTitle={
         mode === "create"
           ? initialParentId
@@ -363,7 +475,10 @@ export function TaskForm({
         title="Title"
         placeholder="What needs to be done?"
         value={title}
-        onChange={setTitle}
+        onChange={(val) => {
+          userTypedTitle.current = true;
+          setTitle(val);
+        }}
         autoFocus
       />
       <Form.TextArea
@@ -431,20 +546,22 @@ export function TaskForm({
         </Form.Dropdown>
       )}
 
-      <Form.TagPicker
-        id="labels"
-        title="Labels"
-        value={selectedLabels}
-        onChange={setSelectedLabels}
-      >
-        {wsLabels.map((l) => (
-          <Form.TagPicker.Item
-            key={l.id}
-            value={l.id}
-            title={safeText(l.name)}
-          />
-        ))}
-      </Form.TagPicker>
+      {wsLabels.length > 0 && (
+        <Form.TagPicker
+          id="labels"
+          title="Labels"
+          value={selectedLabels}
+          onChange={setSelectedLabels}
+        >
+          {wsLabels.map((l) => (
+            <Form.TagPicker.Item
+              key={l.id}
+              value={l.id}
+              title={safeText(l.name)}
+            />
+          ))}
+        </Form.TagPicker>
+      )}
 
       <Form.Separator />
 

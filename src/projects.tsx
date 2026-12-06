@@ -410,7 +410,8 @@ function ProjectTasksScreen({
   partitioner: WorkspacePartitioner;
   onRefresh: () => Promise<void>;
 }) {
-  const { data, isLoading, revalidate, availability } = useOpenTodoData();
+  const { data, isLoading, revalidate, optimisticMutate, availability } =
+    useOpenTodoData();
   const workspaces = data?.workspaces ?? [];
   const wsState = useActiveWorkspace(workspaces);
 
@@ -511,6 +512,7 @@ function ProjectTasksScreen({
                     availability={availability!}
                     onSelectWorkspace={wsState.setActiveWorkspace}
                     onRefresh={refreshAll}
+                    optimisticMutate={optimisticMutate}
                   />
                 ))}
             </List.Section>
@@ -538,6 +540,7 @@ function ProjectTasksScreen({
                     availability={availability!}
                     onSelectWorkspace={wsState.setActiveWorkspace}
                     onRefresh={refreshAll}
+                    optimisticMutate={optimisticMutate}
                   />
                 ))}
               </List.Section>

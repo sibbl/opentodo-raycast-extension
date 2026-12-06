@@ -11,6 +11,8 @@ import {
 import { formatErrorMessage } from "./api/errors";
 import { getExtensionPreferences, getOpenTodoClient } from "./api/instance";
 import { getStoredWorkspaceId } from "./hooks/useWorkspace";
+import { fetchWorkspaceMetadata } from "./hooks/useWorkspaceMetadata";
+import { patchCachedSnapshot, readCachedMetadata } from "./lib/cache";
 import { executeQuickAdd } from "./lib/quick-add";
 import { getTaskWebUrl } from "./lib/urls";
 import {
@@ -29,6 +31,8 @@ interface QuickAddArguments {
 interface QuickAddPreferences {
   closeMainWindow?: boolean;
 }
+
+const METADATA_STALE_MS = 5 * 60_000;
 
 export default async function QuickAddCommand(
   props: LaunchProps<{ arguments: QuickAddArguments }>,
@@ -52,41 +56,46 @@ export default async function QuickAddCommand(
 
   const toast = await showToast({
     style: Toast.Style.Animated,
-    title: "Adding task to OpenTodo…",
+    title: "Adding task…",
   });
 
   try {
     const client = getOpenTodoClient();
-    const [me, workspaces, projects, labels, storedWsId] = await Promise.all([
-      client.getMe(),
-      client.listWorkspaces(),
-      client.listProjects(),
-      client.listLabels(),
+    // Use synchronous cached metadata when warm — zero wasted round-trips!
+    const cachedMeta = readCachedMetadata();
+    const [meta, storedWsId] = await Promise.all([
+      cachedMeta && cachedMeta.workspaces.length > 0
+        ? Promise.resolve(cachedMeta)
+        : fetchWorkspaceMetadata(),
       getStoredWorkspaceId(),
     ]);
 
     const argWs = findWorkspaceByNameOrId(
-      workspaces,
+      meta.workspaces,
       props.arguments.workspace,
     );
     const storedWs =
       storedWsId && storedWsId !== ALL_WORKSPACES_ID
-        ? workspaces.find((w) => w.id === storedWsId)
+        ? meta.workspaces.find((w) => w.id === storedWsId)
         : undefined;
     const prefWs = findWorkspaceByNameOrId(
-      workspaces,
+      meta.workspaces,
       extPrefs.defaultWorkspace,
     );
     const targetWorkspace =
-      argWs ?? storedWs ?? prefWs ?? resolveDefaultWorkspace(workspaces);
+      argWs ?? storedWs ?? prefWs ?? resolveDefaultWorkspace(meta.workspaces);
 
-    const partitioner = new WorkspacePartitioner(workspaces, projects, []);
+    const partitioner = new WorkspacePartitioner(
+      meta.workspaces,
+      meta.projects,
+      [],
+    );
     const wsId = targetWorkspace?.id ?? partitioner.defaultWorkspaceId;
     const wsProjects = partitioner
-      .filterProjects(projects, wsId)
+      .filterProjects(meta.projects, wsId)
       .filter((p) => !p.deleted_at);
     const wsLabels = partitioner
-      .filterLabels(labels, wsId)
+      .filterLabels(meta.labels, wsId)
       .filter((l) => !l.deleted_at);
 
     const result = await executeQuickAdd(client, {
@@ -95,9 +104,22 @@ export default async function QuickAddCommand(
       workspace: targetWorkspace,
       workspaceProjects: wsProjects,
       workspaceLabels: wsLabels,
-      dayPartsEnabled: Boolean(me.day_parts),
+      dayPartsEnabled: Boolean(meta.me?.day_parts),
       defaultReminder: true,
     });
+
+    // Update local snapshot cache immediately so opening My Tasks shows the new task on frame 0
+    patchCachedSnapshot((prev) => ({
+      ...prev,
+      tasks: prev.tasks
+        .filter((t) => t.id !== result.task.id)
+        .concat(result.task),
+    }));
+
+    // Refresh metadata cache silently in background if stale
+    if (cachedMeta && Date.now() - cachedMeta.updatedAt > METADATA_STALE_MS) {
+      void fetchWorkspaceMetadata().catch(() => {});
+    }
 
     const details: string[] = [];
     if (targetWorkspace) details.push(targetWorkspace.name);

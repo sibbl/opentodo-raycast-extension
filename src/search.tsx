@@ -33,8 +33,15 @@ export default function SearchCommand() {
   const prefs = getExtensionPreferences();
   const [scope, setScope] = useState<SearchScope>("all");
   const [query, setQuery] = useState("");
-  const { data, isLoading, error, revalidate, partitioner, availability } =
-    useOpenTodoData();
+  const {
+    data,
+    isLoading,
+    error,
+    revalidate,
+    optimisticMutate,
+    partitioner,
+    availability,
+  } = useOpenTodoData();
 
   const workspaces = data?.workspaces ?? [];
   const wsState = useActiveWorkspace(workspaces, { allowAll: true });
@@ -220,6 +227,7 @@ export default function SearchCommand() {
                   onRefresh={async () => {
                     await revalidate();
                   }}
+                  optimisticMutate={optimisticMutate}
                 />
               ))}
             </List.Section>

@@ -323,8 +323,15 @@ export default function MyTasksCommand({
   );
 
   const includeDeleted = view === "trash";
-  const { data, isLoading, error, revalidate, partitioner, availability } =
-    useOpenTodoData({ includeDeleted });
+  const {
+    data,
+    isLoading,
+    error,
+    revalidate,
+    optimisticMutate,
+    partitioner,
+    availability,
+  } = useOpenTodoData({ includeDeleted });
 
   const allowAll = view === "today" || view === "upcoming";
   const workspaces = data?.workspaces ?? [];
@@ -1084,6 +1091,7 @@ export default function MyTasksCommand({
                 onRefresh={async () => {
                   await revalidate();
                 }}
+                optimisticMutate={optimisticMutate}
                 onFocusChanged={(id) => setFocusedTaskId(id ?? undefined)}
                 extraActions={
                   <>

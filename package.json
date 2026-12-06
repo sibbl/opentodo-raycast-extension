@@ -149,6 +149,15 @@
             { "title": "Clipboard", "value": "clipboard" },
             { "title": "Selected Text", "value": "selection" }
           ]
+        },
+        {
+          "name": "shouldCloseMainWindow",
+          "type": "checkbox",
+          "required": false,
+          "default": false,
+          "title": "Close Window on Submit",
+          "label": "Close Raycast immediately after submitting a task",
+          "description": "When disabled, the form resets right away so you can capture multiple tasks in a row."
         }
       ]
     },

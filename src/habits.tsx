@@ -369,6 +369,7 @@ export default function HabitsCommand() {
     isLoading: habitsLoading,
     error,
     revalidate: revalidateHabits,
+    mutate: mutateHabits,
   } = useCachedPromise(
     async (zone: string) =>
       getOpenTodoClient().listHabits({ graduated: true, timezone: zone }),
@@ -429,20 +430,51 @@ export default function HabitsCommand() {
     message: string,
   ) {
     try {
-      await getOpenTodoClient().logHabit(habit.id, { ...input, timezone: tz });
+      const apiPromise = getOpenTodoClient().logHabit(habit.id, {
+        ...input,
+        timezone: tz,
+      });
+      await mutateHabits(apiPromise, {
+        optimisticUpdate: (prev) =>
+          (prev ?? []).map((h) => {
+            if (h.id !== habit.id) return h;
+            if (input.amount && input.amount > 0) {
+              const nextAmt = (h.today_amount ?? 0) + input.amount;
+              return {
+                ...h,
+                today_amount: nextAmt,
+                pending: h.amount ? nextAmt < h.amount : false,
+              };
+            }
+            if (input.state === "clear") {
+              return { ...h, pending: true };
+            }
+            return {
+              ...h,
+              pending: false,
+              overdue: false,
+              streak:
+                input.state === "done" || input.state === "tiny"
+                  ? h.streak + 1
+                  : h.streak,
+            };
+          }),
+        rollbackOnError: true,
+        shouldRevalidateAfter: true,
+      });
       if (
         input.state === "done" ||
         input.state === "tiny" ||
         (input.amount && input.amount > 0)
       ) {
-        await celebrateIfEnabled();
+        void celebrateIfEnabled();
       }
       await showToast({
         style: Toast.Style.Success,
         title: message,
         message: safeText(habit.untrusted_text.title),
       });
-      await refreshAll();
+      if (selectedHabitId === habit.id) void revalidateDetail();
     } catch (err) {
       await showToast({
         style: Toast.Style.Failure,
@@ -454,7 +486,7 @@ export default function HabitsCommand() {
 
   return (
     <List
-      isLoading={coreLoading || habitsLoading}
+      isLoading={(coreLoading || habitsLoading) && habits.length === 0}
       navigationTitle={formatWorkspaceTitle("Habits", activeWs?.name)}
       searchBarPlaceholder="Search habits… (Enter = Log Done, ⌘T = Tiny, ⌘S = Skip)"
       isShowingDetail={habitsEnabled && wsHabits.length > 0}

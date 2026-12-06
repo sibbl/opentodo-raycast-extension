@@ -304,9 +304,8 @@ export default function NotesCommand() {
   const [filter, setFilter] = useState<"all" | "daily" | "templates" | "trash">(
     "all",
   );
-  const { data, isLoading, error, revalidate, partitioner } = useOpenTodoData({
-    includeDeleted: filter === "trash",
-  });
+  const { data, isLoading, error, revalidate, optimisticMutate, partitioner } =
+    useOpenTodoData({ includeDeleted: filter === "trash" });
   const workspaces = data?.workspaces ?? [];
   const wsState = useActiveWorkspace(workspaces, { allowAll: false });
   const today = getLocalToday();
@@ -591,14 +590,23 @@ export default function NotesCommand() {
                         title="Restore Note"
                         icon={Icon.ArrowCounterClockwise}
                         onAction={async () => {
-                          await getOpenTodoClient().updateNote(note.id, {
-                            deleted_at: null,
-                          });
+                          await optimisticMutate(
+                            getOpenTodoClient().updateNote(note.id, {
+                              deleted_at: null,
+                            }),
+                            (prev) => ({
+                              ...prev,
+                              notes: prev.notes.map((n) =>
+                                n.id === note.id
+                                  ? { ...n, deleted_at: null }
+                                  : n,
+                              ),
+                            }),
+                          );
                           await showToast({
                             style: Toast.Style.Success,
                             title: "Note restored",
                           });
-                          await refreshAll();
                         }}
                       />
                     ) : (
@@ -700,20 +708,37 @@ export default function NotesCommand() {
                               },
                             })
                           ) {
-                            await getOpenTodoClient().purgeNote(note.id);
+                            await optimisticMutate(
+                              getOpenTodoClient().purgeNote(note.id),
+                              (prev) => ({
+                                ...prev,
+                                notes: prev.notes.filter(
+                                  (n) => n.id !== note.id,
+                                ),
+                              }),
+                            );
                             await showToast({
                               style: Toast.Style.Success,
                               title: "Note purged",
                             });
-                            await refreshAll();
                           }
                         } else {
-                          await getOpenTodoClient().deleteNote(note.id);
+                          const now = Date.now();
+                          await optimisticMutate(
+                            getOpenTodoClient().deleteNote(note.id),
+                            (prev) => ({
+                              ...prev,
+                              notes: prev.notes.map((n) =>
+                                n.id === note.id
+                                  ? { ...n, deleted_at: now }
+                                  : n,
+                              ),
+                            }),
+                          );
                           await showToast({
                             style: Toast.Style.Success,
                             title: "Note moved to Trash",
                           });
-                          await refreshAll();
                         }
                       }}
                     />

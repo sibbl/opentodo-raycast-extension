@@ -68,7 +68,9 @@ export default function RoutinesCommand() {
 
   return (
     <List
-      isLoading={coreLoading || routinesLoading}
+      isLoading={
+        (coreLoading && !coreData) || (routinesLoading && !routinesData)
+      }
       navigationTitle={formatWorkspaceTitle(
         "Routines & Automations",
         activeWs?.name,

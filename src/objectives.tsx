@@ -220,6 +220,7 @@ export default function ObjectivesReviewCommand() {
     data: objectivesData,
     isLoading: objLoading,
     revalidate: revalidateObj,
+    mutate: mutateObj,
   } = useCachedPromise(async () => {
     try {
       return {
@@ -340,7 +341,9 @@ export default function ObjectivesReviewCommand() {
   return (
     <List
       isLoading={
-        coreLoading || objLoading || (section === "activity" && actLoading)
+        (coreLoading && !coreData) ||
+        (objLoading && !objectivesData) ||
+        (section === "activity" && actLoading && !activityData)
       }
       navigationTitle={formatWorkspaceTitle(
         "Objectives & Review",
@@ -450,17 +453,34 @@ export default function ObjectivesReviewCommand() {
                         }
                         icon={isDone ? Icon.Circle : Icon.CheckCircle}
                         onAction={async () => {
-                          await getOpenTodoClient().updateObjective(obj.id, {
-                            done_at: isDone ? 0 : Date.now(),
-                          });
-                          if (!isDone) await celebrateIfEnabled();
+                          const nextDoneAt = isDone ? 0 : Date.now();
+                          await mutateObj(
+                            getOpenTodoClient().updateObjective(obj.id, {
+                              done_at: nextDoneAt,
+                            }),
+                            {
+                              optimisticUpdate: (prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      items: prev.items.map((item) =>
+                                        item.id === obj.id
+                                          ? { ...item, done_at: nextDoneAt }
+                                          : item,
+                                      ),
+                                    }
+                                  : prev,
+                              rollbackOnError: true,
+                              shouldRevalidateAfter: false,
+                            },
+                          );
+                          if (!isDone) void celebrateIfEnabled();
                           await showToast({
                             style: Toast.Style.Success,
                             title: isDone
                               ? "Objective reopened"
                               : "Objective completed!",
                           });
-                          await refreshAll();
                         }}
                       />
                       <Action.Push
@@ -490,12 +510,26 @@ export default function ObjectivesReviewCommand() {
                         icon={Icon.Trash}
                         shortcut={Keyboard.Shortcut.Common.Remove}
                         onAction={async () => {
-                          await getOpenTodoClient().deleteObjective(obj.id);
+                          await mutateObj(
+                            getOpenTodoClient().deleteObjective(obj.id),
+                            {
+                              optimisticUpdate: (prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      items: prev.items.filter(
+                                        (item) => item.id !== obj.id,
+                                      ),
+                                    }
+                                  : prev,
+                              rollbackOnError: true,
+                              shouldRevalidateAfter: false,
+                            },
+                          );
                           await showToast({
                             style: Toast.Style.Success,
                             title: "Objective deleted",
                           });
-                          await refreshAll();
                         }}
                       />
                     </ActionPanel>

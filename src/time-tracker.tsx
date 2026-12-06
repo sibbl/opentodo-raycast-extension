@@ -190,6 +190,7 @@ export default function TimeTrackerCommand() {
     data: coreData,
     isLoading: coreLoading,
     revalidate: revalidateCore,
+    optimisticMutate,
     partitioner,
   } = useOpenTodoData();
   const {
@@ -197,6 +198,7 @@ export default function TimeTrackerCommand() {
     isLoading: entriesLoading,
     error,
     revalidate: revalidateEntries,
+    mutate: mutateEntries,
   } = useCachedPromise(
     async (days: number, zone: string) =>
       getOpenTodoClient().listTimeEntries({
@@ -274,7 +276,11 @@ export default function TimeTrackerCommand() {
 
   async function handleStopTimer() {
     try {
-      const stopped = await getOpenTodoClient().stopTimer();
+      const stopped = await optimisticMutate(
+        getOpenTodoClient().stopTimer(),
+        (prev) => ({ ...prev, runningEntry: null }),
+        { revalidateAfter: false },
+      );
       const mins =
         stopped.minutes ??
         Math.max(
@@ -288,7 +294,7 @@ export default function TimeTrackerCommand() {
         title: "Timer stopped",
         message: `${formatDurationMinutes(mins)} logged`,
       });
-      await refreshAll();
+      void revalidateEntries();
     } catch (err) {
       await showToast({
         style: Toast.Style.Failure,
@@ -300,7 +306,7 @@ export default function TimeTrackerCommand() {
 
   return (
     <List
-      isLoading={coreLoading || entriesLoading}
+      isLoading={(coreLoading || entriesLoading) && !entriesData && !coreData}
       navigationTitle={formatWorkspaceTitle(
         "Time Tracking & Focus",
         activeWs?.name,
@@ -541,12 +547,26 @@ export default function TimeTrackerCommand() {
                           icon={Icon.Trash}
                           shortcut={Keyboard.Shortcut.Common.Remove}
                           onAction={async () => {
-                            await getOpenTodoClient().deleteTimeEntry(entry.id);
+                            await mutateEntries(
+                              getOpenTodoClient().deleteTimeEntry(entry.id),
+                              {
+                                optimisticUpdate: (prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        entries: prev.entries.filter(
+                                          (e) => e.id !== entry.id,
+                                        ),
+                                      }
+                                    : prev,
+                                rollbackOnError: true,
+                                shouldRevalidateAfter: false,
+                              },
+                            );
                             await showToast({
                               style: Toast.Style.Success,
                               title: "Time entry deleted",
                             });
-                            await refreshAll();
                           }}
                         />
                         <Action

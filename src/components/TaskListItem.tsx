@@ -30,6 +30,7 @@ import type {
   TimeEntry,
   Workspace,
 } from "../api/types";
+import type { OptimisticMutator } from "../hooks/useOpenTodoData";
 import { setFocusedTaskId } from "../hooks/useWorkspace";
 import {
   addDaysYmd,
@@ -81,6 +82,7 @@ interface TaskListItemProps {
   availability: TaskAvailabilityMap;
   onSelectWorkspace: (workspaceId: string) => Promise<void>;
   onRefresh: () => Promise<void>;
+  optimisticMutate?: OptimisticMutator;
   onFocusChanged?: (taskId: string | null) => void;
   extraActions?: React.ReactNode;
 }
@@ -102,6 +104,7 @@ export function TaskListItem({
   availability,
   onSelectWorkspace,
   onRefresh,
+  optimisticMutate,
   onFocusChanged,
   extraActions,
 }: TaskListItemProps) {
@@ -267,9 +270,19 @@ export function TaskListItem({
 
   async function patchTask(patch: TaskPatchInput, successTitle: string) {
     try {
-      await client.updateTask(task.id, patch);
+      const apiPromise = client.updateTask(task.id, patch);
+      if (optimisticMutate) {
+        await optimisticMutate(apiPromise, (prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === task.id ? { ...t, ...patch } : t,
+          ),
+        }));
+      } else {
+        await apiPromise;
+        void onRefresh();
+      }
       await showToast({ style: Toast.Style.Success, title: successTitle });
-      await onRefresh();
     } catch (err) {
       await showToast({
         style: Toast.Style.Failure,
@@ -281,17 +294,36 @@ export function TaskListItem({
 
   async function toggleComplete() {
     const completing = !task.completed_at;
+    const completedAt = completing ? Date.now() : null;
     try {
-      await client.updateTask(task.id, {
-        completed_at: completing ? Date.now() : null,
+      const apiPromise = client.updateTask(task.id, {
+        completed_at: completedAt,
       });
-      if (completing) {
-        if (isFocused) {
-          await setFocusedTaskId(null);
-          onFocusChanged?.(null);
-        }
-        await celebrateIfEnabled();
+      if (completing && isFocused) {
+        void setFocusedTaskId(null);
+        onFocusChanged?.(null);
       }
+      if (optimisticMutate) {
+        await optimisticMutate(
+          apiPromise,
+          (prev) => ({
+            ...prev,
+            tasks: prev.tasks.map((t) =>
+              t.id === task.id ? { ...t, completed_at: completedAt } : t,
+            ),
+            runningEntry:
+              completing && prev.runningEntry?.taskId === task.id
+                ? null
+                : prev.runningEntry,
+          }),
+          // Recurring tasks advance their due date server-side, so refresh silently afterward
+          { revalidateAfter: Boolean(task.recurrence) },
+        );
+      } else {
+        await apiPromise;
+        void onRefresh();
+      }
+      if (completing) void celebrateIfEnabled();
       await showToast({
         style: Toast.Style.Success,
         title: completing
@@ -300,7 +332,6 @@ export function TaskListItem({
             : "Task completed"
           : "Task reopened",
       });
-      await onRefresh();
     } catch (err) {
       await showToast({
         style: Toast.Style.Failure,
@@ -323,12 +354,20 @@ export function TaskListItem({
         })
       ) {
         try {
-          await client.purgeTask(task.id);
+          const apiPromise = client.purgeTask(task.id);
+          if (optimisticMutate) {
+            await optimisticMutate(apiPromise, (prev) => ({
+              ...prev,
+              tasks: prev.tasks.filter((t) => t.id !== task.id),
+            }));
+          } else {
+            await apiPromise;
+            void onRefresh();
+          }
           await showToast({
             style: Toast.Style.Success,
             title: "Task permanently purged",
           });
-          await onRefresh();
         } catch (err) {
           await showToast({
             style: Toast.Style.Failure,
@@ -341,9 +380,20 @@ export function TaskListItem({
     }
 
     try {
-      await client.deleteTask(task.id);
+      const now = Date.now();
+      const apiPromise = client.deleteTask(task.id);
+      if (optimisticMutate) {
+        await optimisticMutate(apiPromise, (prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === task.id ? { ...t, deleted_at: now } : t,
+          ),
+        }));
+      } else {
+        await apiPromise;
+        void onRefresh();
+      }
       await showToast({ style: Toast.Style.Success, title: "Moved to Trash" });
-      await onRefresh();
     } catch (err) {
       await showToast({
         style: Toast.Style.Failure,
@@ -402,7 +452,7 @@ export function TaskListItem({
               <Action
                 title={task.completed_at ? "Reopen Task" : "Complete Task"}
                 icon={task.completed_at ? Icon.Circle : Icon.CheckCircle}
-                shortcut={Keyboard.Shortcut.Common.Copy}
+                shortcut={{ modifiers: ["cmd", "shift"], key: "e" }}
                 onAction={toggleComplete}
               />
             )}
@@ -456,19 +506,42 @@ export function TaskListItem({
                 onAction={async () => {
                   try {
                     if (isRunning) {
-                      await client.stopTimer();
+                      const apiPromise = client.stopTimer();
+                      if (optimisticMutate) {
+                        await optimisticMutate(apiPromise, (prev) => ({
+                          ...prev,
+                          runningEntry: null,
+                        }));
+                      } else {
+                        await apiPromise;
+                        void onRefresh();
+                      }
                       await showToast({
                         style: Toast.Style.Success,
                         title: "Timer stopped",
                       });
                     } else {
-                      await client.startTimer(task.id);
+                      const apiPromise = client.startTimer(task.id);
+                      if (optimisticMutate) {
+                        await optimisticMutate(apiPromise, (prev) => ({
+                          ...prev,
+                          runningEntry: {
+                            id: `temp-timer-${Date.now()}`,
+                            taskId: task.id,
+                            taskTitle: task.title,
+                            startedAt: Date.now(),
+                            endedAt: null,
+                          },
+                        }));
+                      } else {
+                        await apiPromise;
+                        void onRefresh();
+                      }
                       await showToast({
                         style: Toast.Style.Success,
                         title: `Tracking: ${safeText(task.title)}`,
                       });
                     }
-                    await onRefresh();
                   } catch (err) {
                     await showToast({
                       style: Toast.Style.Failure,
