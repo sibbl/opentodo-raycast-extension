@@ -28,7 +28,12 @@ const interactive = args.includes("--interactive");
 const keepDemo = args.includes("--keep");
 const verifyOnly = args.includes("--verify-only");
 const delayIdx = args.indexOf("--delay");
-const RENDER_DELAY_MS = delayIdx !== -1 ? Number(args[delayIdx + 1]) || 1800 : 1800;
+const RENDER_DELAY_MS = delayIdx !== -1 ? Number(args[delayIdx + 1]) || 1600 : 1600;
+const onlyIdx = args.indexOf("--only");
+const ONLY_COMMANDS =
+  onlyIdx !== -1 && args[onlyIdx + 1]
+    ? new Set(args[onlyIdx + 1].split(",").map((s) => s.trim()).filter(Boolean))
+    : null;
 
 const SHOTS = [
   { file: "01-my-tasks.png", command: "my-tasks", label: "My Tasks (Today)" },
@@ -227,6 +232,7 @@ async function main() {
   fs.mkdirSync(METADATA_DIR, { recursive: true });
   console.log(`1/5 Starting deterministic OpenTodo demo server at ${DEMO_URL}...`);
   const demoHits = new Set();
+  let demoRequestCount = 0;
   const demoServer = spawn(
     process.execPath,
     [path.join(__dirname, "demo-server.mjs"), "--port", String(DEMO_PORT), "--verbose"],
@@ -235,7 +241,10 @@ async function main() {
   demoServer.stdout.on("data", (chunk) => {
     for (const line of chunk.toString().split("\n")) {
       const m = /^\[demo\]\s+\w+\s+(\/api\/v1\/\S+)/.exec(line.trim());
-      if (m) demoHits.add(m[1]);
+      if (m) {
+        demoHits.add(m[1]);
+        if (m[1] !== "/api/v1/health") demoRequestCount++;
+      }
     }
   });
 
@@ -319,9 +328,21 @@ async function main() {
         : "4/5 Capturing 2000x1250 Store screenshots into metadata/...",
     );
 
-    for (const shot of SHOTS) {
+    const selectedShots = ONLY_COMMANDS
+      ? SHOTS.filter((s) => ONLY_COMMANDS.has(s.command) || ONLY_COMMANDS.has(s.file))
+      : SHOTS;
+
+    for (const shot of selectedShots) {
+      const beforeCount = demoRequestCount;
       const deepLink = `raycast://extensions/${copy.author}/${DEMO_NAME}/${shot.command}`;
       execFileSync("open", [deepLink]);
+
+      // Wait up to 15s for Raycast to actually execute the command and hit the demo server
+      // (gives time to click "Always Run Command" on first-ever deeplink confirmation).
+      const waitStart = Date.now();
+      while (demoRequestCount === beforeCount && Date.now() - waitStart < 15_000) {
+        await sleep(200);
+      }
       await sleep(RENDER_DELAY_MS);
 
       const windowId = findRaycastMainWindowId();

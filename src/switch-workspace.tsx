@@ -321,7 +321,13 @@ export default function SwitchWorkspaceCommand() {
                     ...(isActive
                       ? [{ tag: { value: "Active", color: Color.Green } }]
                       : []),
-                    ...(stats ? [{ text: `${stats.openTasks} tasks` }] : []),
+                    ...(stats
+                      ? [
+                          {
+                            text: `${stats.openTasks} ${stats.openTasks === 1 ? "task" : "tasks"}`,
+                          },
+                        ]
+                      : []),
                   ]}
                   detail={
                     <List.Item.Detail
