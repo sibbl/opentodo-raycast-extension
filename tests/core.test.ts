@@ -43,14 +43,12 @@ describe("OpenTodoClient", () => {
   });
 
   it("refuses HTTP redirects to protect Bearer tokens", async () => {
-    const fakeFetch = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(null, {
-          status: 302,
-          headers: { location: "https://evil.example/steal" },
-        }),
-      );
+    const fakeFetch = vi.fn().mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://evil.example/steal" },
+      }),
+    );
     const client = new OpenTodoClient({
       serverUrl: "https://todo.example.com",
       apiToken: "ot_secret",
