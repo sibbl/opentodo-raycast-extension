@@ -1,10 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 import { OpenTodoClient, normalizeServerUrl } from "../src/api/client";
 import { OpenTodoApiError } from "../src/api/errors";
-import type { CustomFieldDef, Label, Note, Project, RoutineRule, Section, Task, Workspace } from "../src/api/types";
+import type {
+  CustomFieldDef,
+  Label,
+  Note,
+  Project,
+  RoutineRule,
+  Section,
+  Task,
+  Workspace,
+} from "../src/api/types";
 import { evaluateFilterQuery } from "../src/lib/filters";
-import { expandNoteTemplate, extractNoteLinks, findBacklinksForNote } from "../src/lib/notes";
-import { computeTaskAvailability, computeUrgencyScore, urgencyRamp } from "../src/lib/urgency";
+import {
+  expandNoteTemplate,
+  extractNoteLinks,
+  findBacklinksForNote,
+} from "../src/lib/notes";
+import {
+  computeTaskAvailability,
+  computeUrgencyScore,
+  urgencyRamp,
+} from "../src/lib/urgency";
 import {
   ALL_WORKSPACES_ID,
   WorkspacePartitioner,
@@ -16,15 +33,24 @@ import {
 
 describe("OpenTodoClient", () => {
   it("normalizes server URLs and rejects invalid ones", () => {
-    expect(normalizeServerUrl("https://todo.example.com///")).toBe("https://todo.example.com");
-    expect(() => normalizeServerUrl("ftp://todo.example.com")).toThrow(OpenTodoApiError);
+    expect(normalizeServerUrl("https://todo.example.com///")).toBe(
+      "https://todo.example.com",
+    );
+    expect(() => normalizeServerUrl("ftp://todo.example.com")).toThrow(
+      OpenTodoApiError,
+    );
     expect(() => normalizeServerUrl("")).toThrow(OpenTodoApiError);
   });
 
   it("refuses HTTP redirects to protect Bearer tokens", async () => {
-    const fakeFetch = vi.fn().mockResolvedValue(
-      new Response(null, { status: 302, headers: { location: "https://evil.example/steal" } }),
-    );
+    const fakeFetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://evil.example/steal" },
+        }),
+      );
     const client = new OpenTodoClient({
       serverUrl: "https://todo.example.com",
       apiToken: "ot_secret",
@@ -45,7 +71,10 @@ describe("OpenTodoClient", () => {
     const fakeFetch = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
-          error: { code: "token_restricted", message: "Workspace token cannot access this route" },
+          error: {
+            code: "token_restricted",
+            message: "Workspace token cannot access this route",
+          },
         }),
         { status: 403, headers: { "content-type": "application/json" } },
       ),
@@ -70,10 +99,15 @@ describe("OpenTodoClient", () => {
     const fakeFetch = vi
       .fn()
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow down" } }), {
-          status: 429,
-          headers: { "content-type": "application/json", "retry-after": "0" },
-        }),
+        new Response(
+          JSON.stringify({
+            error: { code: "rate_limited", message: "slow down" },
+          }),
+          {
+            status: 429,
+            headers: { "content-type": "application/json", "retry-after": "0" },
+          },
+        ),
       )
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ id: "t1", title: "Buy milk" }), {
@@ -91,24 +125,46 @@ describe("OpenTodoClient", () => {
     const created = await client.createTask({ title: "Buy milk" });
     expect(created.id).toBe("t1");
     expect(fakeFetch).toHaveBeenCalledTimes(2);
-    const firstHeaders = fakeFetch.mock.calls[0][1].headers as Record<string, string>;
-    const secondHeaders = fakeFetch.mock.calls[1][1].headers as Record<string, string>;
+    const firstHeaders = fakeFetch.mock.calls[0][1].headers as Record<
+      string,
+      string
+    >;
+    const secondHeaders = fakeFetch.mock.calls[1][1].headers as Record<
+      string,
+      string
+    >;
     expect(firstHeaders["Idempotency-Key"]).toBeTruthy();
-    expect(firstHeaders["Idempotency-Key"]).toBe(secondHeaders["Idempotency-Key"]);
+    expect(firstHeaders["Idempotency-Key"]).toBe(
+      secondHeaders["Idempotency-Key"],
+    );
   });
 });
 
 describe("WorkspacePartitioner", () => {
   const workspaces: Workspace[] = [
     { id: "ws-personal", name: "Personal", default: true, features: {} },
-    { id: "ws-work", name: "Work", default: false, features: { habits: false, notes: true } },
+    {
+      id: "ws-work",
+      name: "Work",
+      default: false,
+      features: { habits: false, notes: true },
+    },
   ];
 
   const projects: Project[] = [
     { id: "p-home", name: "Home", workspace_id: null },
     { id: "p-work-root", name: "Engineering", workspace_id: "ws-work" },
-    { id: "p-work-sub", name: "Backend", parent_id: "p-work-root", workspace_id: null },
-    { id: "p-foreign", name: "Friend Shared", workspace_id: "ws-unknown-foreign" },
+    {
+      id: "p-work-sub",
+      name: "Backend",
+      parent_id: "p-work-root",
+      workspace_id: null,
+    },
+    {
+      id: "p-foreign",
+      name: "Friend Shared",
+      workspace_id: "ws-unknown-foreign",
+    },
   ];
 
   const tasks: Task[] = [
@@ -129,7 +185,9 @@ describe("WorkspacePartitioner", () => {
     // Foreign shared project maps to default workspace
     expect(partitioner.getProjectWorkspaceId("p-foreign")).toBe("ws-personal");
 
-    expect(partitioner.getTaskWorkspaceId("t-inbox-personal")).toBe("ws-personal");
+    expect(partitioner.getTaskWorkspaceId("t-inbox-personal")).toBe(
+      "ws-personal",
+    );
     expect(partitioner.getTaskWorkspaceId("t-inbox-work")).toBe("ws-work");
     expect(partitioner.getTaskWorkspaceId("t-work-sub")).toBe("ws-work");
     expect(partitioner.getTaskWorkspaceId("t-work-child")).toBe("ws-work");
@@ -154,25 +212,47 @@ describe("WorkspacePartitioner", () => {
     expect(isWorkspaceFeatureEnabled(workspaces[0], "habits")).toBe(true);
     expect(isWorkspaceFeatureEnabled(workspaces[1], "habits")).toBe(false);
     expect(isWorkspaceFeatureEnabled(workspaces[1], "notes")).toBe(true);
-    expect(isWorkspaceFeatureEnabled(workspaces[1], "time-tracking")).toBe(true);
+    expect(isWorkspaceFeatureEnabled(workspaces[1], "time-tracking")).toBe(
+      true,
+    );
 
-    expect(getWriteWorkspaceId(workspaces[0], { isScopedToken: false })).toBeUndefined();
-    expect(getWriteWorkspaceId(workspaces[0], { isScopedToken: true })).toBe("ws-personal");
-    expect(getWriteWorkspaceId(workspaces[1], { isScopedToken: false })).toBe("ws-work");
+    expect(
+      getWriteWorkspaceId(workspaces[0], { isScopedToken: false }),
+    ).toBeUndefined();
+    expect(getWriteWorkspaceId(workspaces[0], { isScopedToken: true })).toBe(
+      "ws-personal",
+    );
+    expect(getWriteWorkspaceId(workspaces[1], { isScopedToken: false })).toBe(
+      "ws-work",
+    );
   });
 
   it("scopes custom fields across project inheritance, workspace, and global '*'", () => {
     const fields: CustomFieldDef[] = [
       { id: "f-global", name: "Quarter", type: "text", workspace_id: "*" },
-      { id: "f-ws-work", name: "Client", type: "text", workspace_id: "ws-work" },
-      { id: "f-proj-root", name: "Severity", type: "choice", project_id: "p-work-root" },
+      {
+        id: "f-ws-work",
+        name: "Client",
+        type: "text",
+        workspace_id: "ws-work",
+      },
+      {
+        id: "f-proj-root",
+        name: "Severity",
+        type: "choice",
+        project_id: "p-work-root",
+      },
       { id: "f-proj-home", name: "Room", type: "text", project_id: "p-home" },
     ];
 
-    const workSubFields = partitioner.getCustomFieldsForTask(tasks[2], fields).map((f) => f.id);
+    const workSubFields = partitioner
+      .getCustomFieldsForTask(tasks[2], fields)
+      .map((f) => f.id);
     expect(workSubFields).toEqual(["f-global", "f-ws-work", "f-proj-root"]);
 
-    const personalInboxFields = partitioner.getCustomFieldsForTask(tasks[0], fields).map((f) => f.id);
+    const personalInboxFields = partitioner
+      .getCustomFieldsForTask(tasks[0], fields)
+      .map((f) => f.id);
     expect(personalInboxFields).toEqual(["f-global"]);
   });
 
@@ -182,8 +262,14 @@ describe("WorkspacePartitioner", () => {
       { id: "r-work", name: "Work only", workspace_id: "ws-work" },
       { id: "r-proj", name: "Backend only", project_id: "p-work-sub" },
     ];
-    expect(partitioner.filterRules(rules, "ws-personal").map((r) => r.id)).toEqual(["r-global"]);
-    expect(partitioner.filterRules(rules, "ws-work").map((r) => r.id)).toEqual(["r-global", "r-work", "r-proj"]);
+    expect(
+      partitioner.filterRules(rules, "ws-personal").map((r) => r.id),
+    ).toEqual(["r-global"]);
+    expect(partitioner.filterRules(rules, "ws-work").map((r) => r.id)).toEqual([
+      "r-global",
+      "r-work",
+      "r-proj",
+    ]);
   });
 });
 
@@ -193,11 +279,26 @@ describe("Urgency Score & Sequential Availability", () => {
     expect(urgencyRamp(14)).toBe(0.2);
     expect(urgencyRamp(0)).toBeCloseTo(0.2 + (0.8 * 14) / 21, 5);
 
-    const projects: Project[] = [{ id: "p-seq", name: "Seq", flow_mode: "sequential" }];
+    const projects: Project[] = [
+      { id: "p-seq", name: "Seq", flow_mode: "sequential" },
+    ];
     const sections: Section[] = [];
     const tasks: Task[] = [
-      { id: "t1", title: "Step 1", project_id: "p-seq", position: 1, priority: 1, due: { date: "2026-12-06" } },
-      { id: "t2", title: "Step 2", project_id: "p-seq", position: 2, priority: 2 },
+      {
+        id: "t1",
+        title: "Step 1",
+        project_id: "p-seq",
+        position: 1,
+        priority: 1,
+        due: { date: "2026-12-06" },
+      },
+      {
+        id: "t2",
+        title: "Step 2",
+        project_id: "p-seq",
+        position: 2,
+        priority: 2,
+      },
       { id: "t3", title: "Blocked", blocked_by: ["t1"] },
     ];
 
@@ -214,7 +315,10 @@ describe("Urgency Score & Sequential Availability", () => {
     // Due today (~8.80) + P1 (6) + blocks (8) + timer (4) = 26.8
     expect(scoreT1?.score).toBe(26.8);
 
-    const scoreT3 = computeUrgencyScore(tasks[2], { today: "2026-12-06", availability });
+    const scoreT3 = computeUrgencyScore(tasks[2], {
+      today: "2026-12-06",
+      availability,
+    });
     expect(scoreT3?.score).toBe(-5);
   });
 });
@@ -233,7 +337,9 @@ describe("Filter Query Engine", () => {
     { id: "l1", name: "urgent", workspace_id: "ws-w" },
     { id: "l2", name: "home", workspace_id: "ws-p" },
   ];
-  const fields: CustomFieldDef[] = [{ id: "cf1", name: "Cost", type: "number", workspace_id: "*" }];
+  const fields: CustomFieldDef[] = [
+    { id: "cf1", name: "Cost", type: "number", workspace_id: "*" },
+  ];
   const tasks: Task[] = [
     {
       id: "t1",
@@ -268,15 +374,28 @@ describe("Filter Query Engine", () => {
       today: "2026-12-06",
     };
 
-    expect(evaluateFilterQuery("##Alpha & p1 & energy: deep & overdue", baseCtx).map((t) => t.id)).toEqual(["t1"]);
-    expect(evaluateFilterQuery("Cost > 100", baseCtx).map((t) => t.id)).toEqual(["t1"]);
+    expect(
+      evaluateFilterQuery("##Alpha & p1 & energy: deep & overdue", baseCtx).map(
+        (t) => t.id,
+      ),
+    ).toEqual(["t1"]);
+    expect(evaluateFilterQuery("Cost > 100", baseCtx).map((t) => t.id)).toEqual(
+      ["t1"],
+    );
     // Without workspace: term, scoped to ws-w, so Personal task is excluded
     expect(evaluateFilterQuery("@home", baseCtx)).toEqual([]);
     // With workspace: term, evaluates across all workspaces
-    expect(evaluateFilterQuery("workspace: Personal & @home", baseCtx).map((t) => t.id)).toEqual(["t2"]);
+    expect(
+      evaluateFilterQuery("workspace: Personal & @home", baseCtx).map(
+        (t) => t.id,
+      ),
+    ).toEqual(["t2"]);
     // With ALL_WORKSPACES_ID, includes both
     expect(
-      evaluateFilterQuery("p1 | p3", { ...baseCtx, activeWorkspaceId: ALL_WORKSPACES_ID }).map((t) => t.id),
+      evaluateFilterQuery("p1 | p3", {
+        ...baseCtx,
+        activeWorkspaceId: ALL_WORKSPACES_ID,
+      }).map((t) => t.id),
     ).toEqual(["t1", "t2"]);
   });
 });
@@ -303,7 +422,11 @@ import {
 describe("Notes helpers", () => {
   it("extracts links, finds backlinks, and expands template placeholders", () => {
     const notes: Note[] = [
-      { id: "n1", title: "Architecture", description: "See [API](?note=n2) and [Task](?task=t1)" },
+      {
+        id: "n1",
+        title: "Architecture",
+        description: "See [API](?note=n2) and [Task](?task=t1)",
+      },
       { id: "n2", title: "API", description: "Specs" },
     ];
     expect(extractNoteLinks(notes[0].description)).toEqual([
@@ -314,71 +437,183 @@ describe("Notes helpers", () => {
       { sourceKind: "note", sourceId: "n1", sourceTitle: "Architecture" },
     ]);
 
-    const expanded = expandNoteTemplate("# {{title}} — {{date}} ({{weekday}})", "Standup", new Date("2026-12-06T09:30:00"));
+    const expanded = expandNoteTemplate(
+      "# {{title}} — {{date}} ({{weekday}})",
+      "Standup",
+      new Date("2026-12-06T09:30:00"),
+    );
     expect(expanded).toBe("# Standup — 2026-12-06 (Sunday)");
   });
 });
 
 describe("Date, Sector, Day Part & Deadline helpers", () => {
   it("evaluates deadlines, day parts, today visibility, and carried-over sectors", () => {
-    expect(formatDeadlineCountdown("2026-12-04", "2026-12-06")).toEqual({ label: "2d over", severity: "overdue" });
-    expect(formatDeadlineCountdown("2026-12-06", "2026-12-06")).toEqual({ label: "Deadline today", severity: "today" });
-    expect(formatDeadlineCountdown("2026-12-09", "2026-12-06")).toEqual({ label: "3d left", severity: "soon" });
+    expect(formatDeadlineCountdown("2026-12-04", "2026-12-06")).toEqual({
+      label: "2d over",
+      severity: "overdue",
+    });
+    expect(formatDeadlineCountdown("2026-12-06", "2026-12-06")).toEqual({
+      label: "Deadline today",
+      severity: "today",
+    });
+    expect(formatDeadlineCountdown("2026-12-09", "2026-12-06")).toEqual({
+      label: "3d left",
+      severity: "soon",
+    });
 
-    expect(getEffectiveDayPart({ id: "1", title: "A", evening: true, day_part: "morning" })).toBe("evening");
-    expect(getEffectiveDayPart({ id: "2", title: "B", due: { date: "2026-12-06", time: "09:30" } })).toBe("morning");
-    expect(getEffectiveDayPart({ id: "3", title: "C", due: { date: "2026-12-06", time: "14:00" } })).toBe("afternoon");
-    expect(getEffectiveDayPart({ id: "4", title: "D", due: { date: "2026-12-06", time: "19:00" } })).toBe("evening");
+    expect(
+      getEffectiveDayPart({
+        id: "1",
+        title: "A",
+        evening: true,
+        day_part: "morning",
+      }),
+    ).toBe("evening");
+    expect(
+      getEffectiveDayPart({
+        id: "2",
+        title: "B",
+        due: { date: "2026-12-06", time: "09:30" },
+      }),
+    ).toBe("morning");
+    expect(
+      getEffectiveDayPart({
+        id: "3",
+        title: "C",
+        due: { date: "2026-12-06", time: "14:00" },
+      }),
+    ).toBe("afternoon");
+    expect(
+      getEffectiveDayPart({
+        id: "4",
+        title: "D",
+        due: { date: "2026-12-06", time: "19:00" },
+      }),
+    ).toBe("evening");
 
-    expect(isTaskInToday({ id: "5", title: "Deferred", start: "2026-12-10", due: { date: "2026-12-06" } }, "2026-12-06")).toBe(false);
-    expect(isTaskInToday({ id: "6", title: "Deadline today", deadline: "2026-12-06" }, "2026-12-06")).toBe(true);
-    expect(isTaskOverdue({ id: "7", title: "Late", due: { date: "2026-12-05" } }, "2026-12-06")).toBe(true);
+    expect(
+      isTaskInToday(
+        {
+          id: "5",
+          title: "Deferred",
+          start: "2026-12-10",
+          due: { date: "2026-12-06" },
+        },
+        "2026-12-06",
+      ),
+    ).toBe(false);
+    expect(
+      isTaskInToday(
+        {
+          id: "5b",
+          title: "Future morning",
+          due: { date: "2026-12-12" },
+          day_part: "morning",
+        },
+        "2026-12-06",
+      ),
+    ).toBe(false);
+    expect(
+      isTaskInToday(
+        {
+          id: "5c",
+          title: "Future evening",
+          due: { date: "2026-12-12" },
+          evening: true,
+        },
+        "2026-12-06",
+      ),
+    ).toBe(false);
+    expect(
+      isTaskInToday(
+        { id: "5d", title: "Undated evening", evening: true },
+        "2026-12-06",
+      ),
+    ).toBe(true);
+    expect(
+      isTaskInToday(
+        { id: "6", title: "Deadline today", deadline: "2026-12-06" },
+        "2026-12-06",
+      ),
+    ).toBe(true);
+    expect(
+      isTaskOverdue(
+        { id: "7", title: "Late", due: { date: "2026-12-05" } },
+        "2026-12-06",
+      ),
+    ).toBe(true);
 
-    expect(isSectorCarriedOver("2025-W01", new Date("2026-12-06T12:00:00"))).toBe(true);
-    expect(isSectorCarriedOver("2027-Q1", new Date("2026-12-06T12:00:00"))).toBe(false);
+    expect(
+      isSectorCarriedOver("2025-W01", new Date("2026-12-06T12:00:00")),
+    ).toBe(true);
+    expect(
+      isSectorCarriedOver("2027-Q1", new Date("2026-12-06T12:00:00")),
+    ).toBe(false);
     expect(formatDurationMinutes(95)).toBe("1h 35m");
   });
 });
 
 describe("Quick Add pipeline", () => {
   it("parses NLP, creates workspace-scoped missing labels, sets reuse=true on reusable projects, and logs spent time", async () => {
-    const calls: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
-    const fakeFetch = vi.fn().mockImplementation(async (url: string, init: RequestInit) => {
-      const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
-      calls.push({ url, method: init.method ?? "GET", body });
+    const calls: Array<{
+      url: string;
+      method: string;
+      body?: Record<string, unknown>;
+    }> = [];
+    const fakeFetch = vi
+      .fn()
+      .mockImplementation(async (url: string, init: RequestInit) => {
+        const body = init.body
+          ? (JSON.parse(String(init.body)) as Record<string, unknown>)
+          : undefined;
+        calls.push({ url, method: init.method ?? "GET", body });
 
-      if (url.endsWith("/api/v1/quick-add/parse")) {
-        return new Response(
-          JSON.stringify({
-            title: "Buy oat milk",
-            fields: {
-              project_id: "p-groceries",
-              priority: 2,
-              labels: [{ name: "organic" }],
-              spent_minutes: 10,
-              links: ["https://example.com/milk"],
+        if (url.endsWith("/api/v1/quick-add/parse")) {
+          return new Response(
+            JSON.stringify({
+              title: "Buy oat milk",
+              fields: {
+                project_id: "p-groceries",
+                priority: 2,
+                labels: [{ name: "organic" }],
+                spent_minutes: 10,
+                links: ["https://example.com/milk"],
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url.endsWith("/api/v1/labels")) {
+          return new Response(
+            JSON.stringify({
+              id: "l-new",
+              name: "organic",
+              workspace_id: "ws-home",
+            }),
+            {
+              status: 201,
+              headers: { "content-type": "application/json" },
             },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      if (url.endsWith("/api/v1/labels")) {
-        return new Response(JSON.stringify({ id: "l-new", name: "organic", workspace_id: "ws-home" }), {
+          );
+        }
+        if (url.includes("/api/v1/tasks?") || url.endsWith("/api/v1/tasks")) {
+          return new Response(
+            JSON.stringify({
+              id: "t-reused",
+              title: "Buy oat milk",
+              reused: "reopened",
+            }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        }
+        return new Response(JSON.stringify({ id: "ok" }), {
           status: 201,
           headers: { "content-type": "application/json" },
         });
-      }
-      if (url.includes("/api/v1/tasks?") || url.endsWith("/api/v1/tasks")) {
-        return new Response(JSON.stringify({ id: "t-reused", title: "Buy oat milk", reused: "reopened" }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      return new Response(JSON.stringify({ id: "ok" }), {
-        status: 201,
-        headers: { "content-type": "application/json" },
       });
-    });
 
     const client = new OpenTodoClient({
       serverUrl: "https://todo.example.com",
@@ -389,7 +624,14 @@ describe("Quick Add pipeline", () => {
     const res = await executeQuickAdd(client, {
       line: "Buy oat milk #Groceries @organic p2 10m/30m https://example.com/milk",
       workspace: { id: "ws-home", name: "Home", default: false },
-      workspaceProjects: [{ id: "p-groceries", name: "Groceries", reusable: true, workspace_id: "ws-home" }],
+      workspaceProjects: [
+        {
+          id: "p-groceries",
+          name: "Groceries",
+          reusable: true,
+          workspace_id: "ws-home",
+        },
+      ],
       workspaceLabels: [],
     });
 
@@ -399,7 +641,10 @@ describe("Quick Add pipeline", () => {
     expect(res.attachedLinks).toBe(1);
 
     const labelCall = calls.find((c) => c.url.endsWith("/api/v1/labels"));
-    expect(labelCall?.body).toMatchObject({ name: "organic", workspace_id: "ws-home" });
+    expect(labelCall?.body).toMatchObject({
+      name: "organic",
+      workspace_id: "ws-home",
+    });
 
     const taskCall = calls.find((c) => c.url.includes("/api/v1/tasks"));
     expect(taskCall?.body).toMatchObject({
@@ -408,6 +653,73 @@ describe("Quick Add pipeline", () => {
       reuse: true,
       labels: ["l-new"],
     });
+  });
+
+  it("rejects a parsed project that belongs to a different workspace before creating labels or tasks", async () => {
+    const calls: string[] = [];
+    const fakeFetch = vi.fn().mockImplementation(async (url: string) => {
+      calls.push(url);
+      if (url.endsWith("/api/v1/quick-add/parse")) {
+        return new Response(
+          JSON.stringify({
+            title: "File taxes",
+            fields: {
+              project_id: "p-work-only",
+              labels: [{ name: "urgent" }],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    const client = new OpenTodoClient({
+      serverUrl: "https://todo.example.com",
+      apiToken: "ot_test",
+      fetchImpl: fakeFetch,
+    });
+
+    await expect(
+      executeQuickAdd(client, {
+        line: "File taxes #WorkOnly @urgent",
+        workspace: { id: "ws-home", name: "Home", default: true },
+        workspaceProjects: [
+          { id: "p-home", name: "Home", workspace_id: "ws-home" },
+        ],
+        workspaceLabels: [],
+      }),
+    ).rejects.toThrow(/not in workspace "Home"/i);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("supports custom-field != filters and rejects malformed unconsumed tokens", () => {
+    const tasks = [
+      { id: "t1", title: "Cheap", workspace_id: "ws1", fields: { f_cost: 50 } },
+      {
+        id: "t2",
+        title: "Exact",
+        workspace_id: "ws1",
+        fields: { f_cost: 100 },
+      },
+    ];
+    const baseCtx = {
+      tasks,
+      projects: [],
+      sections: [],
+      labels: [],
+      workspaces: [{ id: "ws1", name: "Personal", default: true }],
+      fields: [
+        { id: "f_cost", name: "Cost", type: "number" as const, scope: "*" },
+      ],
+      activeWorkspaceId: "ws1",
+    };
+
+    const notHundred = evaluateFilterQuery("Cost != 100", baseCtx);
+    expect(notHundred.map((t) => t.id)).toEqual(["t1"]);
+
+    const invalidQuery = evaluateFilterQuery("p1 )", baseCtx);
+    expect(invalidQuery).toEqual([]);
   });
 });
 
@@ -422,7 +734,9 @@ describe("Menu Bar section configuration", () => {
     expect(cfg.sections.find((s) => s.id === "inbox")?.enabled).toBe(true);
     const todayIdxBefore = cfg.sections.findIndex((s) => s.id === "today");
     cfg = moveMenuBarSection(cfg, "inbox", "up");
-    expect(cfg.sections.findIndex((s) => s.id === "inbox")).toBe(todayIdxBefore);
+    expect(cfg.sections.findIndex((s) => s.id === "inbox")).toBe(
+      todayIdxBefore,
+    );
 
     // Add a custom project section and make it the count source
     cfg = addMenuBarSection(cfg, {
@@ -434,14 +748,23 @@ describe("Menu Bar section configuration", () => {
     });
     cfg = setMenuBarCountSection(cfg, "project_p1");
     expect(cfg.countSectionId).toBe("project_p1");
-    expect(cfg.sections.some((s) => s.id === "project_p1" && s.enabled)).toBe(true);
+    expect(cfg.sections.some((s) => s.id === "project_p1" && s.enabled)).toBe(
+      true,
+    );
 
     // Quick-switch primary view to Inbox disables other task views but keeps habits & timer
-    cfg = selectPrimaryMenuBarView(cfg, { id: "inbox", type: "inbox", title: "Inbox", builtin: true });
+    cfg = selectPrimaryMenuBarView(cfg, {
+      id: "inbox",
+      type: "inbox",
+      title: "Inbox",
+      builtin: true,
+    });
     expect(cfg.countSectionId).toBe("inbox");
     expect(cfg.sections.find((s) => s.id === "inbox")?.enabled).toBe(true);
     expect(cfg.sections.find((s) => s.id === "today")?.enabled).toBe(false);
-    expect(cfg.sections.find((s) => s.id === "project_p1")?.enabled).toBe(false);
+    expect(cfg.sections.find((s) => s.id === "project_p1")?.enabled).toBe(
+      false,
+    );
     expect(cfg.sections.find((s) => s.id === "habits")?.enabled).toBe(true);
 
     // Removing custom section works, built-in cannot be removed
