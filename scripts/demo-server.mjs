@@ -451,8 +451,8 @@ function buildSeedData() {
       project_id: "p-health",
       rule: "every day",
       day_part: "morning",
-      current_date: today,
-      pending: false,
+      current_date: ymdOffset(1),
+      pending: true,
       overdue: false,
       kept: 6,
       kept_of: 7,
@@ -504,14 +504,14 @@ function buildSeedData() {
       current_date: today,
       pending: true,
       overdue: false,
-      kept: 3,
+      kept: 2,
       kept_of: 3,
       strength: 77,
       streak: 4,
       best_streak: 9,
       target: 3,
       period: "week",
-      met: 2,
+      met: false,
     },
     {
       id: "h-journal",
@@ -553,8 +553,13 @@ function buildSeedData() {
       }
       days.push(entry);
     }
-    habitDaysMap[h.id] = days;
+    habitDaysMap[h.id] = days.reverse();
   }
+
+  tasks.push({
+    id: "run-today", title: "Morning Run", series_id: "h-run", project_id: "p-health",
+    occurrence_date: today, completed_at: now - 36_000_000, habit: true,
+  });
 
   const runningEntry = {
     id: "te-running",
@@ -725,7 +730,7 @@ const server = http.createServer(async (req, res) => {
   if (p === "/api/v1/views" && method === "GET") return sendJson(res, 200, { views: state.views });
   if (p === "/api/v1/tasks" && method === "GET") return sendJson(res, 200, { tasks: state.tasks });
   if (p === "/api/v1/notes" && method === "GET") return sendJson(res, 200, { notes: state.notes });
-  if (p === "/api/v1/habits" && method === "GET") return sendJson(res, 200, { habits: state.habits, server_time: Date.now() });
+  if (p === "/api/v1/habits" && method === "GET") return sendJson(res, 200, { today: ymdOffset(0), habits: state.habits, server_time: Date.now() });
   if (p === "/api/v1/objectives" && method === "GET") return sendJson(res, 200, { objectives: state.objectives });
   if (p === "/api/v1/rules" && method === "GET") return sendJson(res, 200, { rules: state.rules });
   if (p === "/api/v1/me/rules/proposals" && method === "GET") return sendJson(res, 200, { proposals: state.proposals });
@@ -749,7 +754,43 @@ const server = http.createServer(async (req, res) => {
   if (habitLogMatch && method === "POST") {
     const id = decodeURIComponent(habitLogMatch[1]);
     const habit = state.habits.find((h) => h.id === id) ?? state.habits[0];
-    return sendJson(res, 200, { habit: { ...habit, pending: false }, days: state.habitDaysMap[habit.id] ?? [] });
+    const input = await readJsonBody(req);
+    const days = state.habitDaysMap[habit.id];
+    const day = days.find((d) => d.date === (input.date || ymdOffset(0)));
+    if (!day) return sendJson(res, 400, { error: { code: "invalid_input", message: "Outside demo history" } });
+    const wasKept = ["done", "tiny"].includes(day.state);
+    if (input.amount != null || input.set_amount != null) {
+      day.amount = input.set_amount ?? (day.amount ?? habit.today_amount ?? 0) + input.amount;
+      day.state = day.amount >= habit.amount ? "done" : day.amount ? "partial" : "pending";
+    } else {
+      day.state = input.state === "clear" ? "pending" : input.state;
+    }
+    if (input.note) day.untrusted_text = { note: input.note };
+    if (day === days[0]) {
+      const record = state.tasks.find(t => t.series_id === id && t.occurrence_date === day.date);
+      const fields = {
+        completed_at: ["done", "tiny", "skipped"].includes(day.state) ? Date.now() : null,
+        skipped: day.state === "skipped", tiny: day.state === "tiny",
+      };
+      if (record) Object.assign(record, fields);
+      else if (fields.completed_at) state.tasks.push({
+        id: id + "-today", title: habit.untrusted_text.title, series_id: id,
+        project_id: habit.project_id, occurrence_date: day.date, habit: true, ...fields,
+      });
+      const kept = ["done", "tiny"].includes(day.state);
+      const change = Number(kept) - Number(wasKept);
+      if (habit.amount) habit.today_amount = day.amount ?? 0;
+      if (habit.target) {
+        habit.kept += change;
+        habit.met = habit.kept >= habit.target;
+        habit.pending = !habit.met && !kept;
+      } else {
+        habit.streak += change;
+        habit.current_date = ymdOffset(kept || day.state === "skipped" ? 1 : 0);
+        habit.pending = true;
+      }
+    }
+    return sendJson(res, 200, { habit, days });
   }
 
   const wsActMatch = /^\/api\/v1\/workspaces\/([^/]+)\/activity$/.exec(p);
@@ -774,6 +815,15 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 201, created);
   }
 
+  if (p === "/api/v1/time-entries" && method === "POST") {
+    const body = await readJsonBody(req);
+    const task = state.tasks.find((t) => t.id === body.taskId);
+    const entry = { id: `te-demo-${Date.now()}`, taskTitle: task?.title, startedAt: Date.now(), endedAt: null, ...body };
+    if (!entry.endedAt) state.runningEntry = entry;
+    state.timeEntries.unshift(entry);
+    return sendJson(res, 201, entry);
+  }
+
   if (p === "/api/v1/time-entries/stop" && method === "POST") {
     const stopped = { ...(state.runningEntry || { id: "te-stop", taskId: "t-focus", startedAt: Date.now() - 600_000 }), endedAt: Date.now(), minutes: 14 };
     state.runningEntry = null;
@@ -782,7 +832,10 @@ const server = http.createServer(async (req, res) => {
 
   if (method === "PATCH") {
     const body = await readJsonBody(req);
-    return sendJson(res, 200, { id: p.split("/").pop(), ...body });
+    const id = p.split("/").pop();
+    const task = state.tasks.find((t) => t.id === id);
+    if (task) Object.assign(task, body);
+    return sendJson(res, 200, task ?? { id, ...body });
   }
   if (method === "DELETE") {
     res.writeHead(204);

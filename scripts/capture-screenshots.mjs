@@ -87,13 +87,13 @@ function createIsolatedDemoCopy() {
   const instancePath = path.join(tmpDir, "src", "api", "instance.ts");
   const instanceSrc = fs.readFileSync(instancePath, "utf8");
   const patchedInstance = instanceSrc.replace(
-    "return getPreferenceValues<ExtensionPreferences>();",
-    `const raw = getPreferenceValues<ExtensionPreferences>();
+    "return getPreferenceValues<Preferences>();",
+    `const raw = getPreferenceValues<Preferences>();
   return {
     ...raw,
-    serverUrl: raw.serverUrl || "${DEMO_URL}",
-    apiToken: raw.apiToken || "ot_demo_screenshot_token",
-    defaultWorkspace: raw.defaultWorkspace || "Personal",
+    serverUrl: "${DEMO_URL}",
+    apiToken: "ot_demo_screenshot_token",
+    defaultWorkspace: "Personal",
   };`,
   );
   fs.writeFileSync(instancePath, patchedInstance);
@@ -345,7 +345,18 @@ async function main() {
       }
       await sleep(RENDER_DELAY_MS);
 
-      const windowId = findRaycastMainWindowId();
+      let windowId;
+      try {
+        windowId = findRaycastMainWindowId();
+      } catch {
+        // Raycast can close its panel during extension registration.
+        execFileSync("open", [deepLink]);
+        await sleep(RENDER_DELAY_MS);
+        windowId = findRaycastMainWindowId();
+      }
+      if (demoRequestCount === beforeCount) {
+        throw new Error(`No demo server request for ${shot.command}. Refusing to capture an unrelated window.`);
+      }
       if (verifyOnly) {
         console.log(`   ✓ ${shot.command} opened in Raycast Main Window #${windowId}`);
       } else {
