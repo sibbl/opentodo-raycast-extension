@@ -83,11 +83,58 @@ describe("Root Search widgets", () => {
       ),
     ).toHaveLength(12);
   });
-  it("prefers the current timer over a pin and hides unavailable focus tasks", () => {
+  it("keeps running task titles and actions inside the selected workspace and project", () => {
     const running = { id: "t", taskId: "a", startedAt: 1, endedAt: null };
-    expect(widgetFocus(partitioner, tasks, running, "c")?.task.id).toBe("a");
-    expect(widgetFocus(partitioner, tasks, null, "c")?.task.id).toBe("c");
-    for (const id of ["b", "done", "deleted", "unknown"])
-      expect(widgetFocus(partitioner, tasks, null, id)).toBeUndefined();
+    expect(
+      widgetFocus(partitioner, tasks, running, {
+        workspaceId: "home",
+        projectId: "studio",
+      })?.id,
+    ).toBe("a");
+    expect(
+      widgetFocus(partitioner, tasks, running, { workspaceId: "work" }),
+    ).toBeUndefined();
+    expect(
+      widgetFocus(partitioner, tasks, running, {
+        workspaceId: "home",
+        projectId: "other",
+      }),
+    ).toBeUndefined();
+    for (const taskId of ["done", "deleted", "unknown"])
+      expect(
+        widgetFocus(
+          partitioner,
+          tasks,
+          { ...running, taskId },
+          { workspaceId: "home" },
+        ),
+      ).toBeUndefined();
+  });
+});
+
+describe("timer visibility", () => {
+  const scope = { workspaceId: ALL_WORKSPACES_ID };
+  const running = { id: "timer", taskId: "b", startedAt: 1, endedAt: null };
+  it("keeps ordinary timers visible even when focus is disabled", () => {
+    expect(widgetFocus(partitioner, tasks, running, scope)?.id).toBe("b");
+    expect(
+      widgetFocus(
+        partitioner,
+        tasks,
+        {
+          ...running,
+          focus: { mode: "pomodoro" },
+        },
+        scope,
+      ),
+    ).toBeUndefined();
+  });
+  it("hides timers if time tracking is disabled", () => {
+    const restricted = new WorkspacePartitioner(
+      [{ id: "work", name: "Work", features: { "time-tracking": false } }],
+      projects,
+      tasks,
+    );
+    expect(widgetFocus(restricted, tasks, running, scope)).toBeUndefined();
   });
 });

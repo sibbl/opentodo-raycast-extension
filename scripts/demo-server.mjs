@@ -830,6 +830,14 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, stopped);
   }
 
+  if (p.startsWith("/api/v1/time-entries/") && method === "PATCH") {
+    const entry = state.timeEntries.find(e => e.id === p.split("/").pop());
+    if (!entry) return sendJson(res, 404, { error: { code: "not_found", message: "Time entry not found" } });
+    Object.assign(entry, await readJsonBody(req));
+    if (entry.endedAt && state.runningEntry?.id === entry.id) state.runningEntry = null;
+    return sendJson(res, 200, entry);
+  }
+
   if (method === "PATCH") {
     const body = await readJsonBody(req);
     const id = p.split("/").pop();
