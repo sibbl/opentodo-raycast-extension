@@ -3,7 +3,6 @@ import { OpenTodoClient, normalizeServerUrl } from "../src/api/client";
 import { OpenTodoApiError } from "../src/api/errors";
 import type {
   CustomFieldDef,
-  Label,
   Note,
   Project,
   RoutineRule,
@@ -11,7 +10,6 @@ import type {
   Task,
   Workspace,
 } from "../src/api/types";
-import { evaluateFilterQuery } from "../src/lib/filters";
 import {
   expandNoteTemplate,
   extractNoteLinks,
@@ -23,7 +21,6 @@ import {
   urgencyRamp,
 } from "../src/lib/urgency";
 import {
-  ALL_WORKSPACES_ID,
   WorkspacePartitioner,
   getWriteWorkspaceId,
   isWorkspaceFeatureEnabled,
@@ -321,83 +318,6 @@ describe("Urgency Score & Sequential Availability", () => {
   });
 });
 
-describe("Filter Query Engine", () => {
-  const workspaces: Workspace[] = [
-    { id: "ws-p", name: "Personal", default: true },
-    { id: "ws-w", name: "Work" },
-  ];
-  const projects: Project[] = [
-    { id: "p1", name: "Alpha", workspace_id: "ws-w" },
-    { id: "p2", name: "Beta", parent_id: "p1", workspace_id: null },
-    { id: "p3", name: "Errands", workspace_id: "ws-p" },
-  ];
-  const labels: Label[] = [
-    { id: "l1", name: "urgent", workspace_id: "ws-w" },
-    { id: "l2", name: "home", workspace_id: "ws-p" },
-  ];
-  const fields: CustomFieldDef[] = [
-    { id: "cf1", name: "Cost", type: "number", workspace_id: "*" },
-  ];
-  const tasks: Task[] = [
-    {
-      id: "t1",
-      title: "Ship release",
-      project_id: "p2",
-      priority: 1,
-      energy: "deep",
-      labels: ["l1"],
-      due: { date: "2026-12-05" },
-      fields: { cf1: 250 },
-    },
-    {
-      id: "t2",
-      title: "Buy groceries",
-      project_id: "p3",
-      priority: 3,
-      labels: ["l2"],
-      due: { date: "2026-12-06" },
-      fields: { cf1: 45 },
-    },
-  ];
-
-  it("evaluates workspace-scoped boolean filter queries and cross-workspace queries", () => {
-    const baseCtx = {
-      tasks,
-      projects,
-      sections: [],
-      labels,
-      workspaces,
-      fields,
-      activeWorkspaceId: "ws-w",
-      today: "2026-12-06",
-    };
-
-    expect(
-      evaluateFilterQuery("##Alpha & p1 & energy: deep & overdue", baseCtx).map(
-        (t) => t.id,
-      ),
-    ).toEqual(["t1"]);
-    expect(evaluateFilterQuery("Cost > 100", baseCtx).map((t) => t.id)).toEqual(
-      ["t1"],
-    );
-    // Without workspace: term, scoped to ws-w, so Personal task is excluded
-    expect(evaluateFilterQuery("@home", baseCtx)).toEqual([]);
-    // With workspace: term, evaluates across all workspaces
-    expect(
-      evaluateFilterQuery("workspace: Personal & @home", baseCtx).map(
-        (t) => t.id,
-      ),
-    ).toEqual(["t2"]);
-    // With ALL_WORKSPACES_ID, includes both
-    expect(
-      evaluateFilterQuery("p1 | p3", {
-        ...baseCtx,
-        activeWorkspaceId: ALL_WORKSPACES_ID,
-      }).map((t) => t.id),
-    ).toEqual(["t1", "t2"]);
-  });
-});
-
 import {
   formatDeadlineCountdown,
   formatDurationMinutes,
@@ -689,35 +609,6 @@ describe("Quick Add pipeline", () => {
       }),
     ).rejects.toThrow(/not in workspace "Home"/i);
     expect(calls).toHaveLength(1);
-  });
-
-  it("supports custom-field != filters and rejects malformed unconsumed tokens", () => {
-    const tasks = [
-      { id: "t1", title: "Cheap", workspace_id: "ws1", fields: { f_cost: 50 } },
-      {
-        id: "t2",
-        title: "Exact",
-        workspace_id: "ws1",
-        fields: { f_cost: 100 },
-      },
-    ];
-    const baseCtx = {
-      tasks,
-      projects: [],
-      sections: [],
-      labels: [],
-      workspaces: [{ id: "ws1", name: "Personal", default: true }],
-      fields: [
-        { id: "f_cost", name: "Cost", type: "number" as const, scope: "*" },
-      ],
-      activeWorkspaceId: "ws1",
-    };
-
-    const notHundred = evaluateFilterQuery("Cost != 100", baseCtx);
-    expect(notHundred.map((t) => t.id)).toEqual(["t1"]);
-
-    const invalidQuery = evaluateFilterQuery("p1 )", baseCtx);
-    expect(invalidQuery).toEqual([]);
   });
 });
 

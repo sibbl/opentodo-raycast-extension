@@ -26,7 +26,7 @@ npm test && npm run typecheck && npm run build && npx eslint src tests
 
 Reference wire types in `src/api/types.ts` and client rules in `src/api/client.ts`:
 
-- **Workspace partitioning**: OpenTodo's REST API has no workspace header or `?workspace_id=` filter on collection GETs. Always partition via `WorkspacePartitioner` (`src/lib/workspaces.ts`), sort workspaces via `sortWorkspaces()` (`default: true` first), and respect all 8 `workspace.features` flags (`false` = disabled; missing = enabled).
+- **Workspace partitioning**: Newer task reads support `workspace_id` and `include_state=true`. Older servers ignore them and other collections still span workspaces. Always partition via `WorkspacePartitioner` (`src/lib/workspaces.ts`), sort workspaces via `sortWorkspaces()` (`default: true` first), and respect all 8 `workspace.features` flags (`false` = disabled; missing = enabled).
 - **Scoped tokens (`otw_…`)**: Account-wide routes (`/objectives`, `/away`, `/activity`, `/export`) return `403 token_restricted` — handle gracefully via `OpenTodoApiError.isTokenRestricted()`.
 - **HTTP security & strict decoding**: Keep `redirect: "manual"` on all requests (never leak Bearer tokens across redirects), send `Idempotency-Key` on creates, and send only mutable fields in `PATCH` (strict JSON decoding rejects unknown/read-only fields).
 - **Field quirks**:

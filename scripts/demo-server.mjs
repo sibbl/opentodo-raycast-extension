@@ -729,8 +729,12 @@ const server = http.createServer(async (req, res) => {
   if (p === "/api/v1/fields" && method === "GET") return sendJson(res, 200, { fields: state.fields });
   if (p === "/api/v1/views" && method === "GET") return sendJson(res, 200, { views: state.views });
   const viewMatch = p.match(/^\/api\/v1\/views\/([^/]+)\/tasks$/);
-  if (viewMatch && method === "GET") {
-    const view = state.views.find(v => v.id === decodeURIComponent(viewMatch[1]));
+  const preview = p === "/api/v1/tasks/query" && method === "POST";
+  if ((viewMatch && method === "GET") || preview) {
+    const body = preview ? await readJsonBody(req) : {};
+    const view = state.views.find(v => preview ? v.query === body.query : v.id === decodeURIComponent(viewMatch[1]));
+    if (preview && !view) return sendJson(res, 200, { tasks: [], warnings: ["Try one of the two demo list queries."] });
+    if (preview && body.workspace_id && body.workspace_id !== "ws-personal") return sendJson(res, 200, { tasks: [], warnings: [] });
     if (!view) return sendJson(res, 404, { error: { code: "not_found", message: "View not found" } });
     // Fixed demo membership in server order for the two seeded lists.
     const ids = view.id === "v-deep" ? ["t-focus"] : ["t-inbox-1", "t-evening"];
