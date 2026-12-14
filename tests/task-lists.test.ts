@@ -108,6 +108,37 @@ describe("server-evaluated saved views", () => {
 });
 
 describe("unsaved task queries", () => {
+  it("keeps live results while typing only within the same connection and workspace", async () => {
+    const current = {
+      query: "p1",
+      workspaceId: "work",
+      liveSearchScope: "account-a",
+    };
+    const next = { ...current, query: "p1 & available" };
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ tasks: [{ id: "old" }] }))
+      .mockResolvedValueOnce(Response.json({ tasks: [{ id: "new" }] }));
+    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    const previous = await loadTaskLists(client, [current]);
+    expect(previous[taskListKey(next)].tasks[0].id).toBe("old");
+    expect(
+      previous[taskListKey({ ...next, workspaceId: "home" })],
+    ).toBeUndefined();
+    expect(
+      previous[taskListKey({ ...next, liveSearchScope: "account-b" })],
+    ).toBeUndefined();
+    expect(
+      previous[taskListKey({ query: "p1", workspaceId: "work" })],
+    ).toBeUndefined();
+    const refreshed = await loadTaskLists(client, [next]);
+    expect(refreshed[taskListKey(next)].tasks[0].id).toBe("new");
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({
+      query: next.query,
+      workspace_id: "work",
+    });
+  });
+
   it("keeps the query out of URLs, deduplicates per workspace and preserves server order", async () => {
     const query = "Cost != 100 & @büro";
     const work = { query, workspaceId: "work" };
