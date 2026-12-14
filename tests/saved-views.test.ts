@@ -41,8 +41,8 @@ describe("OpenTodo connection isolation", () => {
 describe("server-evaluated saved views", () => {
   it("requests only selected views once, preserving server membership, ordering and warnings", async () => {
     const tasks = [
-      { id: "z", title: "Done", completed_at: 123 },
-      { id: "a", title: "Open" },
+      { id: "z", title: "Done", completed_at: 123, workspace_id: "work" },
+      { id: "a", title: "Open", workspace_id: "personal" },
     ];
     const warnings = ["Unknown label"];
     const fetchImpl = vi
