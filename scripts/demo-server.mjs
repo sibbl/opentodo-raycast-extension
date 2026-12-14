@@ -728,6 +728,15 @@ const server = http.createServer(async (req, res) => {
   if (p === "/api/v1/labels" && method === "GET") return sendJson(res, 200, { labels: state.labels });
   if (p === "/api/v1/fields" && method === "GET") return sendJson(res, 200, { fields: state.fields });
   if (p === "/api/v1/views" && method === "GET") return sendJson(res, 200, { views: state.views });
+  const viewMatch = p.match(/^\/api\/v1\/views\/([^/]+)\/tasks$/);
+  if (viewMatch && method === "GET") {
+    const view = state.views.find(v => v.id === decodeURIComponent(viewMatch[1]));
+    if (!view) return sendJson(res, 404, { error: { code: "not_found", message: "View not found" } });
+    // Fixed demo membership in server order for the two seeded lists.
+    const ids = view.id === "v-deep" ? ["t-focus"] : ["t-inbox-1", "t-evening"];
+    const tasks = ids.map(id => state.tasks.find(t => t.id === id)).filter(t => t && !t.completed_at && !t.deleted_at);
+    return sendJson(res, 200, { tasks, warnings: [] });
+  }
   if (p === "/api/v1/tasks" && method === "GET") return sendJson(res, 200, { tasks: state.tasks });
   if (p === "/api/v1/notes" && method === "GET") return sendJson(res, 200, { notes: state.notes });
   if (p === "/api/v1/habits" && method === "GET") return sendJson(res, 200, { today: ymdOffset(0), habits: state.habits, server_time: Date.now() });
