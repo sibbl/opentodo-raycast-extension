@@ -10,7 +10,8 @@
   ],
   "license": "MIT",
   "platforms": [
-    "macOS"
+    "macOS",
+    "Windows"
   ],
   "preferences": [
     {
@@ -291,7 +292,7 @@
       "name": "configure-menu-bar",
       "title": "Customize Menu Bar Sections",
       "subtitle": "OpenTodo",
-      "description": "Enable, disable, reorder, and add OpenTodo projects, saved views, labels, or custom filters to your menu bar.",
+      "description": "Enable, disable, reorder, and add OpenTodo projects, saved views, labels, or custom filters to your macOS menu bar.",
       "mode": "view",
       "keywords": ["menu bar", "menubar", "sections", "order", "layout", "customize"]
     },
