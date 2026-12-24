@@ -1,12 +1,12 @@
+import { taskState, testClient } from "./server";
 import { describe, expect, it, vi } from "vitest";
-import { OpenTodoClient, normalizeServerUrl } from "../src/api/client";
+import { normalizeServerUrl } from "../src/api/client";
 import { OpenTodoApiError } from "../src/api/errors";
 import type {
   CustomFieldDef,
   Note,
   Project,
   RoutineRule,
-  Section,
   Task,
   Workspace,
 } from "../src/api/types";
@@ -16,7 +16,7 @@ import {
   findBacklinksForNote,
 } from "../src/lib/notes";
 import {
-  computeTaskAvailability,
+  isTaskBlocked,
   computeUrgencyScore,
   urgencyRamp,
 } from "../src/lib/urgency";
@@ -46,7 +46,7 @@ describe("OpenTodoClient", () => {
         headers: { location: "https://evil.example/steal" },
       }),
     );
-    const client = new OpenTodoClient({
+    const client = testClient({
       serverUrl: "https://todo.example.com",
       apiToken: "ot_secret",
       fetchImpl: fakeFetch,
@@ -74,7 +74,7 @@ describe("OpenTodoClient", () => {
         { status: 403, headers: { "content-type": "application/json" } },
       ),
     );
-    const client = new OpenTodoClient({
+    const client = testClient({
       serverUrl: "https://todo.example.com",
       apiToken: "otw_workspace_only",
       fetchImpl: fakeFetch,
@@ -111,7 +111,7 @@ describe("OpenTodoClient", () => {
         }),
       );
 
-    const client = new OpenTodoClient({
+    const client = testClient({
       serverUrl: "https://todo.example.com",
       apiToken: "ot_test",
       fetchImpl: fakeFetch,
@@ -163,11 +163,36 @@ describe("WorkspacePartitioner", () => {
   ];
 
   const tasks: Task[] = [
-    { id: "t-inbox-personal", title: "Personal inbox", workspace_id: null },
-    { id: "t-inbox-work", title: "Work inbox", workspace_id: "ws-work" },
-    { id: "t-work-sub", title: "Fix API", project_id: "p-work-sub" },
-    { id: "t-work-child", title: "Write tests", parent_id: "t-work-sub" },
-    { id: "t-foreign", title: "Help friend", project_id: "p-foreign" },
+    {
+      id: "t-inbox-personal",
+      task_state: taskState("ws-personal"),
+      title: "Personal inbox",
+      workspace_id: null,
+    },
+    {
+      id: "t-inbox-work",
+      task_state: taskState("ws-work"),
+      title: "Work inbox",
+      workspace_id: "ws-work",
+    },
+    {
+      id: "t-work-sub",
+      task_state: taskState("ws-work"),
+      title: "Fix API",
+      project_id: "p-work-sub",
+    },
+    {
+      id: "t-work-child",
+      task_state: taskState("ws-work"),
+      title: "Write tests",
+      parent_id: "t-work-sub",
+    },
+    {
+      id: "t-foreign",
+      task_state: taskState("ws-personal"),
+      title: "Help friend",
+      project_id: "p-foreign",
+    },
   ];
 
   const partitioner = new WorkspacePartitioner(workspaces, projects, tasks);
@@ -274,13 +299,10 @@ describe("Urgency Score & Sequential Availability", () => {
     expect(urgencyRamp(14)).toBe(0.2);
     expect(urgencyRamp(0)).toBeCloseTo(0.2 + (0.8 * 14) / 21, 5);
 
-    const projects: Project[] = [
-      { id: "p-seq", name: "Seq", flow_mode: "sequential" },
-    ];
-    const sections: Section[] = [];
     const tasks: Task[] = [
       {
         id: "t1",
+        task_state: taskState("home", { blocks: 1 }),
         title: "Step 1",
         project_id: "p-seq",
         position: 1,
@@ -289,22 +311,28 @@ describe("Urgency Score & Sequential Availability", () => {
       },
       {
         id: "t2",
+        task_state: taskState("home", {
+          available: false,
+          waiting_in_sequence: true,
+        }),
         title: "Step 2",
         project_id: "p-seq",
         position: 2,
         priority: 2,
       },
-      { id: "t3", title: "Blocked", blocked_by: ["t1"] },
+      {
+        id: "t3",
+        title: "Blocked",
+        task_state: taskState("home", { available: false, blocked: true }),
+      },
     ];
 
-    const availability = computeTaskAvailability(tasks, projects, sections);
-    expect(availability.waitingInSequenceIds.has("t2")).toBe(true);
-    expect(availability.blockedByDepIds.has("t3")).toBe(true);
-    expect(availability.blocksCountById.get("t1")).toBe(1);
+    expect(isTaskBlocked(tasks[0])).toBe(false);
+    expect(isTaskBlocked(tasks[1])).toBe(true);
+    expect(isTaskBlocked(tasks[2])).toBe(true);
 
     const scoreT1 = computeUrgencyScore(tasks[0], {
       today: "2026-12-06",
-      availability,
       runningTimerTaskId: "t1",
     });
     // Due today (~8.80) + P1 (6) + blocks (8) + timer (4) = 26.8
@@ -312,7 +340,6 @@ describe("Urgency Score & Sequential Availability", () => {
 
     const scoreT3 = computeUrgencyScore(tasks[2], {
       today: "2026-12-06",
-      availability,
     });
     expect(scoreT3?.score).toBe(-5);
   });
@@ -409,6 +436,14 @@ describe("Date, Sector, Day Part & Deadline helpers", () => {
       }),
     ).toBe("evening");
 
+    const timed = {
+      id: "timed",
+      title: "Timed",
+      start: "2026-12-06",
+      start_time: "09:00",
+    };
+    expect(isTaskInToday(timed, "2026-12-06", "08:59")).toBe(false);
+    expect(isTaskInToday(timed, "2026-12-06", "09:00")).toBe(true);
     expect(
       isTaskInToday(
         {
@@ -492,6 +527,8 @@ describe("Quick Add pipeline", () => {
               title: "Buy oat milk",
               fields: {
                 project_id: "p-groceries",
+                start: "2026-12-25",
+                start_time: "09:00",
                 priority: 2,
                 labels: [{ name: "organic" }],
                 spent_minutes: 10,
@@ -533,7 +570,7 @@ describe("Quick Add pipeline", () => {
         });
       });
 
-    const client = new OpenTodoClient({
+    const client = testClient({
       serverUrl: "https://todo.example.com",
       apiToken: "ot_test",
       fetchImpl: fakeFetch,
@@ -568,6 +605,8 @@ describe("Quick Add pipeline", () => {
     expect(taskCall?.body).toMatchObject({
       title: "Buy oat milk",
       project_id: "p-groceries",
+      start: "2026-12-25",
+      start_time: "09:00",
       reuse: true,
       labels: ["l-new"],
     });
@@ -592,7 +631,7 @@ describe("Quick Add pipeline", () => {
       return new Response("{}", { status: 200 });
     });
 
-    const client = new OpenTodoClient({
+    const client = testClient({
       serverUrl: "https://todo.example.com",
       apiToken: "ot_test",
       fetchImpl: fakeFetch,

@@ -1,4 +1,4 @@
-import { OpenTodoClient } from "../src/api/client";
+import { testClient, taskState } from "./server";
 import { WorkspacePartitioner, ALL_WORKSPACES_ID } from "../src/lib/workspaces";
 import { describe, expect, it } from "vitest";
 import type { HabitSummary } from "../src/api/types";
@@ -59,14 +59,14 @@ describe("habit status", () => {
 
 describe("today's check-ins", () => {
   it("uses OpenTodo's logical day even after local midnight", async () => {
-    const client = new OpenTodoClient({
+    const client = testClient({
       serverUrl: "https://todo.example.com",
       apiToken: "ot_demo",
       fetchImpl: async () =>
         Response.json({ today: "2026-12-11", habits: [daily] }),
     });
     const data = await client.listHabits({ timezone: "Europe/Berlin" });
-    expect(isHabitDueToday(data.habits[0], data.today ?? today)).toBe(false);
+    expect(isHabitDueToday(data.habits[0], data.today)).toBe(false);
   });
   it("recognizes skips, tiny check-ins and completions without selecting a row", () => {
     const records = habitCheckIns(
@@ -157,7 +157,10 @@ describe("today's check-ins", () => {
         { id: "b", name: "B", features: { habits: false } },
       ],
       [],
-      [{ id: "hidden", title: "", workspace_id: "b" }],
+      [
+        { id: daily.id, title: "", task_state: taskState("a") },
+        { id: "hidden", title: "", task_state: taskState("b") },
+      ],
     );
     expect(
       partitioner.filterHabits(

@@ -531,6 +531,9 @@ function buildSeedData() {
     },
   ];
 
+  for (const habit of habits) {
+    tasks.push({ id: habit.id, title: habit.untrusted_text.title, project_id: habit.project_id, habit: true });
+  }
   const habitDaysMap = {};
   const patterns = {
     "h-run": ["done", "done", "tiny", "done", "done", "skipped", "done", "done", "done", "done", "done", "done", "done", "done"],
@@ -718,8 +721,15 @@ const server = http.createServer(async (req, res) => {
     console.log(`[demo] ${method} ${p}`);
   }
 
+  if (p === "/api/v1/openapi.json" && method === "GET") {
+    return sendJson(res, 200, { paths: {
+      "/api/v1/tasks": { get: { parameters: [{ name: "workspace_id" }, { name: "include_state" }] } },
+      "/api/v1/tasks/query": { post: {} },
+      "/api/v1/views/{id}/tasks": { get: {} },
+    } });
+  }
   if (p === "/api/v1/health" || p === "/healthz") {
-    return sendJson(res, 200, { status: "ok", version: "1.9.0-demo" });
+    return sendJson(res, 200, { status: "ok", version: "dev-demo" });
   }
   if (p === "/api/v1/me" && method === "GET") return sendJson(res, 200, state.me);
   if (p === "/api/v1/workspaces" && method === "GET") return sendJson(res, 200, { workspaces: state.workspaces });
@@ -741,7 +751,29 @@ const server = http.createServer(async (req, res) => {
     const tasks = ids.map(id => state.tasks.find(t => t.id === id)).filter(t => t && !t.completed_at && !t.deleted_at);
     return sendJson(res, 200, { tasks, warnings: [] });
   }
-  if (p === "/api/v1/tasks" && method === "GET") return sendJson(res, 200, { tasks: state.tasks });
+  if (p === "/api/v1/tasks" && method === "GET") {
+    // Fixture state for the seeded projects and the two-step Home Studio list.
+    const workspace = url.searchParams.get("workspace_id");
+    const project = url.searchParams.get("project_id");
+    const owners = { "p-launch": "ws-work", "p-api": "ws-work", "p-trip": "ws-family" };
+    const focus = state.tasks.find(t => t.id === "t-focus");
+    const pending = !focus.completed_at && !focus.deleted_at;
+    const task_state = {};
+    const tasks = state.tasks.filter(t => {
+      const workspace_id = owners[t.project_id] ?? t.workspace_id ?? "ws-personal";
+      if ((workspace && workspace !== workspace_id) || (project && t.project_id !== project)) return false;
+      if (t.deleted_at && url.searchParams.get("include_deleted") !== "true") return false;
+      const blocked = t.id === "t-blocked" && pending;
+      const waiting_in_sequence = pending && ["t-blocked", "t-upcoming-1"].includes(t.id);
+      task_state[t.id] = {
+        workspace_id, blocked, waiting_in_sequence,
+        available: !t.completed_at && !t.deleted_at && !blocked && !waiting_in_sequence && !t.start,
+        blocks: t.id === "t-focus" && !state.tasks.find(row => row.id === "t-blocked").completed_at ? 1 : 0,
+      };
+      return true;
+    });
+    return sendJson(res, 200, { tasks, ...(url.searchParams.get("include_state") === "true" ? { task_state } : {}) });
+  }
   if (p === "/api/v1/notes" && method === "GET") return sendJson(res, 200, { notes: state.notes });
   if (p === "/api/v1/habits" && method === "GET") return sendJson(res, 200, { today: ymdOffset(0), habits: state.habits, server_time: Date.now() });
   if (p === "/api/v1/objectives" && method === "GET") return sendJson(res, 200, { objectives: state.objectives });

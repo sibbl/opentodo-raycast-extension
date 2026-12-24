@@ -1,5 +1,5 @@
+import { taskState, testClient } from "./server";
 import { describe, expect, it, vi } from "vitest";
-import { OpenTodoClient } from "../src/api/client";
 import type { Task, TimeEntry } from "../src/api/types";
 import {
   activeBlock,
@@ -12,18 +12,28 @@ import { WorkspacePartitioner, ALL_WORKSPACES_ID } from "../src/lib/workspaces";
 const today = "2026-12-12";
 const first: Task = {
   id: "first",
+  task_state: taskState("a"),
   title: "A",
   due: { date: today },
   priority: 1,
   project_id: "home",
 };
 const tasks: Task[] = [
-  { ...first, id: "blocked", blocked_by: ["first"] },
+  {
+    ...first,
+    id: "blocked",
+    task_state: taskState("a", { available: false, blocked: true }),
+  },
   { ...first, id: "closed", completed_at: 123 },
   { ...first, id: "habit", habit: true },
-  { ...first, id: "disabled", project_id: "work" },
+  { ...first, id: "disabled", project_id: "work", task_state: taskState("w") },
   { ...first, id: "hidden", project_id: "archived" },
-  { ...first, id: "later", start: "2026-12-13" },
+  {
+    ...first,
+    id: "later",
+    task_state: taskState("a", { available: false }),
+    start: "2026-12-13",
+  },
   first,
   { ...first, id: "second", priority: 2 },
   { ...first, id: "undated", due: null },
@@ -42,7 +52,7 @@ const partitioner = new WorkspacePartitioner(
   tasks,
 );
 const scope = { workspaceId: ALL_WORKSPACES_ID };
-const data = { tasks, projects, sections: [] };
+const data = { tasks, projects };
 
 describe("Focus launcher", () => {
   it("uses the pin, then today's focus list, then the best available task", () => {
@@ -112,7 +122,7 @@ describe("Focus launcher", () => {
           { status: 201 },
         ),
       );
-    const client = new OpenTodoClient({
+    const client = testClient({
       serverUrl: "https://todo.example.com",
       apiToken: "ot_demo",
       fetchImpl,

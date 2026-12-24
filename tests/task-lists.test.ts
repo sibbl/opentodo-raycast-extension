@@ -1,8 +1,17 @@
+import { testClient } from "./server";
 import { describe, expect, it, vi } from "vitest";
-import { OpenTodoClient, connectionScope } from "../src/api/client";
-import { computeTaskAvailability, isTaskAvailable } from "../src/lib/urgency";
-import { ALL_WORKSPACES_ID, WorkspacePartitioner } from "../src/lib/workspaces";
-import { loadTaskLists, taskListKey } from "../src/lib/task-lists";
+import { connectionScope } from "../src/api/client";
+import { isTaskAvailable, isTaskBlocked } from "../src/lib/urgency";
+import {
+  ALL_WORKSPACES_ID,
+  resolveWorkspaceSelection,
+  WorkspacePartitioner,
+} from "../src/lib/workspaces";
+import {
+  projectListTasks,
+  loadTaskLists,
+  taskListKey,
+} from "../src/lib/task-lists";
 
 const serverUrl = "https://todo.example.com/base";
 const apiToken = "otw_abcdefgh12345";
@@ -25,17 +34,23 @@ describe("OpenTodo connection isolation", () => {
     );
   });
 
-  it("handles restricted account preferences without hiding authentication errors", async () => {
+  it("reads scoped preferences and surfaces access errors", async () => {
+    const prefs = { user: { id: "u" }, day_parts: true };
     const fetchImpl = vi
       .fn()
+      .mockResolvedValueOnce(Response.json(prefs))
       .mockResolvedValueOnce(
         Response.json({ error: { code: "token_restricted" } }, { status: 403 }),
       )
       .mockResolvedValueOnce(
         Response.json({ error: { code: "unauthorized" } }, { status: 401 }),
       );
-    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
-    await expect(client.getMe()).resolves.toBeNull();
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
+    await expect(client.getMe()).resolves.toEqual(prefs);
+    await expect(client.getMe()).rejects.toMatchObject({
+      status: 403,
+      code: "token_restricted",
+    });
     await expect(client.getMe()).rejects.toMatchObject({ status: 401 });
   });
 });
@@ -50,7 +65,7 @@ describe("server-evaluated saved views", () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValue(Response.json({ tasks, warnings }));
-    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
     const result = await loadTaskLists(client, ["a/b", "a/b"]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl).toHaveBeenCalledWith(
@@ -64,14 +79,14 @@ describe("server-evaluated saved views", () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValue(new Response("<html>OpenTodo</html>"));
-    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
     const result = await loadTaskLists(client, ["old"]);
-    expect(result.old.error).toMatch(/filtered task list/);
+    expect(result.old.error).toMatch(/update your opentodo server/i);
   });
 
   it("makes no requests without a list view", async () => {
     const fetchImpl = vi.fn();
-    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
     expect(await loadTaskLists(client, [])).toEqual({});
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -92,7 +107,7 @@ describe("server-evaluated saved views", () => {
         Response.json({ error: { code: "not_found" } }, { status: 404 }),
       )
       .mockResolvedValueOnce(Response.json({ tasks: [], warnings: null }));
-    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
     const views = await loadTaskLists(client, [
       "limited",
       "encrypted",
@@ -101,7 +116,7 @@ describe("server-evaluated saved views", () => {
     ]);
     expect(views.limited.error).toMatch(/workspace/i);
     expect(views.encrypted.error).toMatch(/encrypt/i);
-    expect(views.old.error).toBeTruthy();
+    expect(views.old.error).toMatch(/deleted or is unavailable/i);
     expect(views.empty).toEqual({ tasks: [], warnings: [] });
     expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
@@ -119,7 +134,7 @@ describe("unsaved task queries", () => {
       .fn()
       .mockResolvedValueOnce(Response.json({ tasks: [{ id: "old" }] }))
       .mockResolvedValueOnce(Response.json({ tasks: [{ id: "new" }] }));
-    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
     const previous = await loadTaskLists(client, [current]);
     expect(previous[taskListKey(next)].tasks[0].id).toBe("old");
     expect(
@@ -149,7 +164,7 @@ describe("unsaved task queries", () => {
       .fn()
       .mockResolvedValueOnce(Response.json({ tasks, warnings }))
       .mockResolvedValueOnce(Response.json({ tasks: [] }));
-    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
     const result = await loadTaskLists(client, [work, { ...work }, all]);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     for (const [url, options] of fetchImpl.mock.calls) {
@@ -170,7 +185,7 @@ describe("unsaved task queries", () => {
   it.each([
     [400, "invalid_input", /syntax/],
     [403, "token_restricted", /workspace/i],
-    [405, "method_not_allowed", /update opentodo/i],
+    [405, "method_not_allowed", /update your opentodo server/i],
     [409, "encryption_enabled", /encrypt/i],
   ] as const)(
     "distinguishes HTTP %i from a valid empty result",
@@ -184,7 +199,7 @@ describe("unsaved task queries", () => {
           ),
         )
         .mockResolvedValueOnce(Response.json({ tasks: [{ id: "a" }] }));
-      const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+      const client = testClient({ serverUrl, apiToken, fetchImpl });
       const request = { query: "(", workspaceId: "work" };
       const result = await loadTaskLists(client, [request, "saved"]);
       expect(result[taskListKey(request)].error).toMatch(message);
@@ -194,6 +209,38 @@ describe("unsaved task queries", () => {
 });
 
 describe("effective workspace and availability", () => {
+  it.each([
+    [{ id: "work" }, "work"],
+    [{ id: "gone", preferred: "Work" }, "work"],
+    [{ id: "gone", preferred: "missing" }, "home"],
+    [{ id: ALL_WORKSPACES_ID, preferred: "Work" }, null],
+  ] as const)(
+    "sends the effective workspace for %j",
+    async (selection, expected) => {
+      const workspaces = [
+        { id: "home", name: "Personal", default: true },
+        { id: "work", name: "Work" },
+      ];
+      const { selectedId, activeWorkspace } = resolveWorkspaceSelection(
+        workspaces,
+        selection,
+      );
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ tasks: [], task_state: {} }));
+      const client = testClient({ serverUrl, apiToken, fetchImpl });
+      await client.listTasks({
+        workspace_id: selectedId,
+        include_deleted: true,
+      });
+      const params = new URL(fetchImpl.mock.calls[0][0]).searchParams;
+      expect(params.get("workspace_id")).toBe(expected);
+      expect(params.get("include_state")).toBe("true");
+      expect(params.get("include_deleted")).toBe("true");
+      expect(activeWorkspace?.id).toBe(expected ?? "home");
+    },
+  );
+
   it("uses the server's inherited workspace, logical day and dependencies even for a subset", async () => {
     const rows = [
       {
@@ -225,7 +272,7 @@ describe("effective workspace and availability", () => {
         }),
       )
       .mockResolvedValueOnce(Response.json({ tasks: rows }));
-    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
     const tasks = await client.listTasks({ workspace_id: "work" });
     const url = new URL(fetchImpl.mock.calls[0][0]);
     expect(url.searchParams.get("include_state")).toBe("true");
@@ -237,20 +284,51 @@ describe("effective workspace and availability", () => {
     const part = new WorkspacePartitioner(workspaces, [], tasks);
     expect(part.getTaskWorkspaceId(rows[0])).toBe("work");
     expect(part.filterTasks(tasks, "home")).toHaveLength(0);
-    const state = computeTaskAvailability(tasks, [], []);
-    expect(isTaskAvailable(tasks[0], state, "2030-01-01")).toBe(true);
-    expect(state.blocksCountById.get("first")).toBe(2);
-    expect(state.waitingInSequenceIds.has("second")).toBe(true);
-    expect(state.blockedByDepIds.has("blocked")).toBe(true);
-    expect(isTaskAvailable(tasks[1], state)).toBe(false);
-    const legacy = await client.listTasks();
-    expect(legacy).toEqual(rows);
+    expect(isTaskAvailable(tasks[0])).toBe(true);
+    expect(tasks[0].task_state.blocks).toBe(2);
+    expect(isTaskBlocked(tasks[1])).toBe(true);
+    expect(isTaskBlocked(tasks[2])).toBe(true);
+    expect(isTaskAvailable(tasks[1])).toBe(false);
+    expect(isTaskAvailable({ ...tasks[0], completed_at: 123 })).toBe(false);
     expect(
-      isTaskAvailable(
-        legacy[0],
-        computeTaskAvailability(legacy, [], []),
-        "2030-01-01",
-      ),
-    ).toBe(false);
+      part.getTaskWorkspaceId({
+        id: "unpublished",
+        title: "New",
+        project_id: "home",
+      }),
+    ).toBe("");
+    expect(isTaskAvailable({ id: "unpublished", title: "New" })).toBe(false);
+    await expect(client.listTasks()).rejects.toThrow(
+      /update your opentodo server/i,
+    );
   });
 });
+
+it("keeps archived sections out of project lists without removing the tasks from other views", () => {
+  const tasks = [
+    { id: "a", title: "A", section_id: "old" },
+    { id: "b", title: "B", section_id: "new" },
+    { id: "c", title: "C" },
+  ];
+  const sections = [
+    { id: "old", project_id: "p", name: "Old", archived_at: 1 },
+    { id: "new", project_id: "p", name: "New" },
+  ];
+  expect(projectListTasks(tasks, sections)).toEqual(tasks.slice(1));
+  expect(tasks).toHaveLength(3);
+});
+
+it.each([null, "someday"])(
+  "clears start time when moving a start date to %s",
+  async (start) => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(Response.json({ id: "a", title: "A" }));
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
+    await client.updateTask("a", { start });
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+      start,
+      start_time: null,
+    });
+  },
+);

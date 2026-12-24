@@ -1,0 +1,191 @@
+import { describe, expect, it, vi } from "vitest";
+import { OpenTodoClient } from "../src/api/client";
+import { currentApi, taskState, testClient } from "./server";
+
+const serverUrl = "https://todo.example.com/base";
+const apiToken = "otw_limited";
+const openApiUrl = serverUrl + "/api/v1/openapi.json";
+const hint = /update your opentodo server/i;
+
+describe("OpenTodo server requirements", () => {
+  it("checks once across parallel calls and accepts a development build with the required API", async () => {
+    const fetchImpl = vi.fn(async (url: URL | RequestInfo) =>
+      Response.json(
+        url === openApiUrl
+          ? { ...currentApi, info: { version: "dev" } }
+          : { tasks: [], task_state: {}, workspaces: [] },
+      ),
+    );
+    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    await Promise.all([
+      client.getMe(),
+      client.listTasks(),
+      client.listWorkspaces(),
+    ]);
+    await client.listTasks();
+    expect(
+      fetchImpl.mock.calls.filter(([url]) => url === openApiUrl),
+    ).toHaveLength(1);
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      1,
+      openApiUrl,
+      expect.objectContaining({ method: "GET", redirect: "manual" }),
+    );
+  });
+
+  it.each([
+    ["no query", { "/api/v1/tasks/query": {} }],
+    ["no saved lists", { "/api/v1/views/{id}/tasks": {} }],
+    [
+      "no task state",
+      { "/api/v1/tasks": { get: { parameters: [{ name: "workspace_id" }] } } },
+    ],
+    [
+      "no workspace filter",
+      { "/api/v1/tasks": { get: { parameters: [{ name: "include_state" }] } } },
+    ],
+  ] as const)(
+    "shows an upgrade hint before any read or write with %s",
+    async (_, missing) => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(
+        Response.json({
+          info: { version: "99.0.0" },
+          paths: { ...currentApi.paths, ...missing },
+        }),
+      );
+      const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+      const results = await Promise.allSettled([
+        client.listTasks(),
+        client.createTask({ title: "Do not write" }),
+      ]);
+      for (const result of results) {
+        expect(result).toMatchObject({
+          status: "rejected",
+          reason: { message: expect.stringMatching(hint) },
+        });
+      }
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(fetchImpl.mock.calls[0][0]).toBe(openApiUrl);
+    },
+  );
+
+  it("keeps a non-API page distinct from an older OpenTodo server", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      new Response("<html>Login</html>", {
+        headers: { "Content-Type": "text/html" },
+      }),
+    );
+    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    await expect(client.listTasks()).rejects.toThrow(/server URL/i);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("distinguishes a missing API route from a missing view", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            error: {
+              code: "not_found",
+              message: "unknown API route: /api/v1/views/one/tasks",
+            },
+          },
+          { status: 404 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: { code: "not_found", message: "not found" } },
+          { status: 404 },
+        ),
+      );
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
+    await expect(client.listViewTasks("one")).rejects.toThrow(hint);
+    await expect(client.listViewTasks("two")).rejects.toMatchObject({
+      status: 404,
+      code: "not_found",
+    });
+  });
+
+  it("does not substitute the local date when the server omits its logical habit day", async () => {
+    const client = testClient({
+      serverUrl,
+      apiToken,
+      fetchImpl: async () => Response.json({ habits: [] }),
+    });
+    await expect(client.listHabits()).rejects.toThrow(hint);
+  });
+
+  it("checks again after an upgrade and never caches a failed check", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ error: { code: "not_found" } }, { status: 404 }),
+      )
+      .mockResolvedValueOnce(Response.json(currentApi))
+      .mockResolvedValueOnce(Response.json({ tasks: [], task_state: {} }));
+    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    await expect(client.listTasks()).rejects.toThrow(hint);
+    await expect(client.listTasks()).resolves.toEqual([]);
+  });
+
+  it("preserves authentication, redirect and connection errors during discovery", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ error: { code: "unauthorized" } }, { status: 401 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://another.invalid" },
+        }),
+      )
+      .mockRejectedValueOnce(new Error("offline"));
+    const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
+    await expect(client.getMe()).rejects.toMatchObject({ status: 401 });
+    await expect(client.getMe()).rejects.toMatchObject({
+      code: "unexpected_redirect",
+    });
+    await expect(client.getMe()).rejects.toThrow("offline");
+    expect(fetchImpl.mock.calls.every(([url]) => url === openApiUrl)).toBe(
+      true,
+    );
+  });
+});
+
+describe("task state is required", () => {
+  it.each([
+    ["an empty list without state", { tasks: [] }],
+    ["a missing map", { tasks: [{ id: "a" }] }],
+    ["an array", { tasks: [], task_state: [] }],
+    [
+      "a missing entry",
+      {
+        tasks: [{ id: "a" }, { id: "b" }],
+        task_state: { a: taskState("home") },
+      },
+    ],
+    [
+      "a partial entry",
+      { tasks: [{ id: "a" }], task_state: { a: { workspace_id: "home" } } },
+    ],
+    [
+      "a task in a different workspace",
+      { tasks: [{ id: "a" }], task_state: { a: taskState("other") } },
+    ],
+  ] as const)(
+    "rejects %s instead of guessing placement or availability",
+    async (_, body) => {
+      const client = testClient({
+        serverUrl,
+        apiToken,
+        fetchImpl: async () => Response.json(body),
+      });
+      await expect(client.listTasks({ workspace_id: "home" })).rejects.toThrow(
+        hint,
+      );
+    },
+  );
+});

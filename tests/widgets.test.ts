@@ -1,3 +1,4 @@
+import { taskState } from "./server";
 import { describe, expect, it } from "vitest";
 import type { Task, Project, Workspace } from "../src/api/types";
 import { WorkspacePartitioner, ALL_WORKSPACES_ID } from "../src/lib/workspaces";
@@ -16,13 +17,20 @@ const today = "2026-12-12";
 const tomorrow = "2026-12-13";
 const task: Task = {
   id: "a",
+  task_state: taskState("home"),
   title: "A",
   project_id: "studio",
   due: { date: today },
 };
 const tasks: Task[] = [
   task,
-  { ...task, id: "b", project_id: "child", due: { date: tomorrow } },
+  {
+    ...task,
+    id: "b",
+    project_id: "child",
+    task_state: taskState("work"),
+    due: { date: tomorrow },
+  },
   { ...task, id: "c", due: { date: "2026-12-11" } },
   { ...task, id: "d", due: null, deadline: tomorrow },
   { ...task, id: "e", due: null },
