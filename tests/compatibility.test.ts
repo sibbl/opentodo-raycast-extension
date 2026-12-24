@@ -9,7 +9,7 @@ const hint = /update your opentodo server/i;
 
 describe("OpenTodo server requirements", () => {
   it("checks once across parallel calls and accepts a development build with the required API", async () => {
-    const fetchImpl = vi.fn(async (url: URL | RequestInfo) =>
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
       Response.json(
         url === openApiUrl
           ? { ...currentApi, info: { version: "dev" } }
