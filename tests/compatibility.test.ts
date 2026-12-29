@@ -117,6 +117,30 @@ describe("OpenTodo server requirements", () => {
     await expect(client.listHabits()).rejects.toThrow(hint);
   });
 
+  it.each([
+    { warnings: "Unknown label" },
+    { warnings: [null] },
+    { warnings: [42] },
+  ])(
+    "rejects malformed saved and live filter warnings (%j) and accepts a retry",
+    async ({ warnings }) => {
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ tasks: [], warnings }))
+        .mockResolvedValueOnce(Response.json({ tasks: [], warnings }))
+        .mockResolvedValueOnce(
+          Response.json({ tasks: [], warnings: ["Unknown label"] }),
+        );
+      const client = testClient({ serverUrl, apiToken, fetchImpl });
+      await expect(client.listViewTasks("saved")).rejects.toThrow(hint);
+      await expect(client.queryTasks("@missing", "work")).rejects.toThrow(hint);
+      await expect(client.queryTasks("@missing", "work")).resolves.toEqual({
+        tasks: [],
+        warnings: ["Unknown label"],
+      });
+    },
+  );
+
   it("checks again after an upgrade and never caches a failed check", async () => {
     const fetchImpl = vi
       .fn()
