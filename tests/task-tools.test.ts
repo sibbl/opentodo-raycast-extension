@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ServerUpdateRequiredError } from "../src/api/errors";
+import { getLocalToday } from "../src/lib/dates";
+import completeTask from "../src/tools/complete-task";
+import createNote from "../src/tools/create-note";
 import createTask from "../src/tools/create-task";
 import updateTask from "../src/tools/update-task";
 
@@ -11,6 +14,8 @@ const client = vi.hoisted(() => ({
   listWorkspaces: vi.fn(),
   listProjects: vi.fn(),
   listLabels: vi.fn(),
+  listNotes: vi.fn(),
+  appendNote: vi.fn(),
 }));
 
 vi.mock("../src/api/instance", () => ({ getOpenTodoClient: () => client }));
@@ -36,6 +41,29 @@ describe("task tools", () => {
     ).rejects.toThrow(/update your opentodo server/i);
     expect(client.updateTask).not.toHaveBeenCalled();
   });
+
+  it.each(["enc:v1:secret", "enc:v2:secret"])(
+    "keeps encrypted task and daily note titles out of tool results (%s)",
+    async (title) => {
+      client.updateTask.mockResolvedValue({ id: "one", title });
+      client.createTask.mockResolvedValue({ id: "two", title });
+      client.listNotes.mockResolvedValue([
+        { id: "note", title, day: getLocalToday(), workspace_id: "work" },
+      ]);
+      const masked = { title: "[Encrypted]" };
+      expect(await updateTask({ taskId: "one", priority: 1 })).toMatchObject(
+        masked,
+      );
+      expect(await completeTask({ taskId: "one" })).toMatchObject(masked);
+      expect(await createTask({ text: "Task", rawTitle: true })).toMatchObject(
+        masked,
+      );
+      expect(
+        await createNote({ title: "Daily", isDaily: true, body: "Entry" }),
+      ).toMatchObject(masked);
+      expect(client.appendNote).toHaveBeenCalledWith("note", "Entry");
+    },
+  );
 
   it("keeps the time and zone on a date-only edit and removes both when clearing the time", async () => {
     client.getTask.mockResolvedValue({

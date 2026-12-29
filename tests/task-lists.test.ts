@@ -4,6 +4,7 @@ import { connectionScope } from "../src/api/client";
 import { isTaskAvailable, isTaskBlocked } from "../src/lib/urgency";
 import {
   ALL_WORKSPACES_ID,
+  resolveCommandWorkspace,
   resolveWorkspaceSelection,
   WorkspacePartitioner,
 } from "../src/lib/workspaces";
@@ -17,6 +18,23 @@ const serverUrl = "https://todo.example.com/base";
 const apiToken = "otw_abcdefgh12345";
 
 describe("OpenTodo connection isolation", () => {
+  it("uses explicit, stored, preferred and default workspaces in order for quick commands and tools", () => {
+    const home = { id: "home", name: "Home", default: true };
+    const work = { id: "work", name: "Work" };
+    const list = [home, work];
+    const selection = { id: "home", preferred: "Work" };
+    expect(resolveCommandWorkspace(list, selection, " WORK ")).toBe(work);
+    expect(resolveCommandWorkspace(list, selection)).toBe(home);
+    expect(
+      resolveCommandWorkspace(list, { ...selection, id: ALL_WORKSPACES_ID }),
+    ).toBe(work);
+    expect(resolveCommandWorkspace(list, {})).toBe(home);
+    expect(() => resolveCommandWorkspace(list, selection, "Wrok")).toThrow(
+      /not found/,
+    );
+    expect(() => resolveCommandWorkspace([], {})).toThrow(/no workspace/i);
+  });
+
   it("uses a stable digest of the server and entire token, even with matching prefixes", () => {
     const key = connectionScope({ serverUrl, apiToken });
     expect(key).toMatch(/^[a-f0-9]{64}$/);
