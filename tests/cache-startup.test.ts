@@ -22,9 +22,8 @@ vi.mock("@raycast/api", () => ({
 }));
 
 it("keeps widget startup independent of legacy journals and retries cleanup only until it succeeds", async () => {
-  const { clearLegacyCaches, readCachedSnapshot } = await import(
-    "../src/lib/cache"
-  );
+  const { clearLegacyCaches, readCachedSnapshot } =
+    await import("../src/lib/cache");
   expect(opened).toEqual(["opentodo-v2"]);
 
   clearLegacyCaches();
