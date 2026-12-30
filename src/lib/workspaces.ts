@@ -138,13 +138,14 @@ export function resolveWorkspaceSelection(
   const defaultWorkspace = resolveDefaultWorkspace(workspaces);
   const isAllWorkspaces = selection.id === ALL_WORKSPACES_ID;
   const preferred = workspaceMatches(workspaces, selection.preferred);
+  const stored = workspaces.find((ws) => ws.id === selection.id);
   const activeWorkspace = isAllWorkspaces
     ? defaultWorkspace
-    : (workspaces.find((ws) => ws.id === selection.id) ??
-      (preferred.length === 1 ? preferred[0] : defaultWorkspace));
+    : (stored ?? (preferred.length === 1 ? preferred[0] : defaultWorkspace));
   return {
     activeWorkspace,
     defaultWorkspace,
+    ambiguousPreference: !isAllWorkspaces && !stored && preferred.length > 1,
     isAllWorkspaces,
     selectedId: isAllWorkspaces
       ? ALL_WORKSPACES_ID

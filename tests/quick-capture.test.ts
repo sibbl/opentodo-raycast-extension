@@ -101,3 +101,17 @@ describe("quick capture", () => {
     expect(client.createNote).not.toHaveBeenCalled();
   });
 });
+
+it("respects a workspace that has turned Notes off", async () => {
+  client.createNote.mockClear();
+  fresh.mockResolvedValue({
+    ...metadata,
+    workspaces: [{ id: "old", name: "Team", features: { notes: false } }],
+  });
+  await quickNote({
+    launchType: LaunchType.UserInitiated,
+    arguments: { title: "Note", body: "", workspace: "Team" },
+  });
+  expect(toast.message).toMatch(/notes are disabled/i);
+  expect(client.createNote).not.toHaveBeenCalled();
+});

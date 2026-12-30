@@ -692,6 +692,7 @@ function buildSeedData() {
 }
 
 const state = buildSeedData();
+for (const item of [...state.tasks, ...state.projects, ...state.notes]) item.body_version = "0";
 
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
@@ -728,7 +729,7 @@ const server = http.createServer(async (req, res) => {
       "/api/v1/views/{id}/tasks": { get: {} },
       "/api/v1/me": { get: {} },
       "/api/v1/tasks/{id}": { get: {} },
-      "/api/v1/time-entries": { get: {} },
+      "/api/v1/time-entries": { get: {}, post: {} },
       "/api/v1/time-entries/running": { get: {} },
       "/api/v1/time-entries/{id}": { patch: {} },
     } });
@@ -858,9 +859,16 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { title: body.line || "New task", fields: {}, chips: [], unmatched: [] });
   }
 
+  const taskMatch = /^\/api\/v1\/tasks\/([^/]+)$/.exec(p);
+  if (taskMatch && method === "GET") {
+    const task = state.tasks.find((t) => t.id === decodeURIComponent(taskMatch[1]));
+    if (!task) return sendJson(res, 404, { error: { code: "not_found", message: "Task not found" } });
+    return sendJson(res, 200, task);
+  }
+
   if (p === "/api/v1/tasks" && method === "POST") {
     const body = await readJsonBody(req);
-    const created = { id: `t-demo-${Date.now()}`, ...body, created_at: Date.now() };
+    const created = { id: `t-demo-${Date.now()}`, body_version: "0", ...body, created_at: Date.now() };
     state.tasks.push(created);
     return sendJson(res, 201, created);
   }
@@ -869,7 +877,10 @@ const server = http.createServer(async (req, res) => {
     const body = await readJsonBody(req);
     const task = state.tasks.find((t) => t.id === body.taskId);
     const entry = { id: `te-demo-${Date.now()}`, taskTitle: task?.title, startedAt: Date.now(), endedAt: null, ...body };
-    if (!entry.endedAt) state.runningEntry = entry;
+    if (!entry.endedAt) {
+      if (state.runningEntry) state.runningEntry.endedAt = entry.startedAt;
+      state.runningEntry = entry;
+    }
     state.timeEntries.unshift(entry);
     return sendJson(res, 201, entry);
   }
@@ -891,9 +902,18 @@ const server = http.createServer(async (req, res) => {
   if (method === "PATCH") {
     const body = await readJsonBody(req);
     const id = p.split("/").pop();
-    const task = state.tasks.find((t) => t.id === id);
-    if (task) Object.assign(task, body);
-    return sendJson(res, 200, task ?? { id, ...body });
+    const item = [...state.tasks, ...state.projects, ...state.notes].find((t) => t.id === id);
+    if (item) {
+      if (body.description !== undefined) {
+        const version = req.headers["if-match"];
+        if (version && version !== JSON.stringify(item.body_version)) {
+          return sendJson(res, 409, { error: { code: "body_changed", message: "Body changed", body_version: item.body_version } });
+        }
+        item.body_version = String(Number(item.body_version) + 1);
+      }
+      Object.assign(item, body);
+    }
+    return sendJson(res, 200, item ?? { id, ...body });
   }
   if (method === "DELETE") {
     res.writeHead(204);

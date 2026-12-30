@@ -422,7 +422,17 @@ export class OpenTodoClient {
   }
 
   async getTask(id: string): Promise<Task> {
-    return this.request<Task>(`/api/v1/tasks/${encodeURIComponent(id)}`);
+    const task = await this.request<Task>(
+      `/api/v1/tasks/${encodeURIComponent(id)}`,
+    );
+    if (
+      task?.id !== id ||
+      typeof task.title !== "string" ||
+      (task.description != null && typeof task.description !== "string")
+    ) {
+      throw new ServerUpdateRequiredError();
+    }
+    return task;
   }
 
   async createTask(
@@ -886,11 +896,15 @@ export class OpenTodoClient {
   }
 
   async startTimer(taskId: string, note?: string): Promise<TimeEntry> {
-    return this.request<TimeEntry>("/api/v1/time-entries", {
+    const entry = await this.request<TimeEntry>("/api/v1/time-entries", {
       method: "POST",
       body: { taskId, ...(note ? { note } : {}) },
       idempotent: true,
     });
+    if (requireTimeEntry(entry).taskId !== taskId || entry.endedAt !== null) {
+      throw new ServerUpdateRequiredError();
+    }
+    return entry;
   }
 
   async logTimeEntry(input: {
@@ -899,11 +913,18 @@ export class OpenTodoClient {
     endedAt: number;
     note?: string;
   }): Promise<TimeEntry> {
-    return this.request<TimeEntry>("/api/v1/time-entries", {
+    const entry = await this.request<TimeEntry>("/api/v1/time-entries", {
       method: "POST",
       body: input,
       idempotent: true,
     });
+    if (
+      requireTimeEntry(entry).taskId !== input.taskId ||
+      entry.endedAt === null
+    ) {
+      throw new ServerUpdateRequiredError();
+    }
+    return entry;
   }
 
   async stopTimer(expected: TimeEntry | "current"): Promise<TimeEntry> {
@@ -935,8 +956,12 @@ export class OpenTodoClient {
         body: patch,
       },
     );
-    if (requireTimeEntry(entry).id !== id)
+    if (
+      requireTimeEntry(entry).id !== id ||
+      (patch.endedAt !== undefined && entry.endedAt !== patch.endedAt)
+    ) {
       throw new ServerUpdateRequiredError();
+    }
     return entry;
   }
 

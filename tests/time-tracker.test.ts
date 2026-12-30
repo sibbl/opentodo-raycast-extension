@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { ServerUpdateRequiredError } from "../src/api/errors";
 import { taskState } from "./server";
 import { WorkspacePartitioner } from "../src/lib/workspaces";
 import TimeTrackerCommand from "../src/time-tracker";
@@ -31,6 +32,7 @@ const data = { workspaces, tasks, runningEntry };
 const state = { isLoaded: false, activeWorkspace: workspaces[1] };
 const core = vi.fn();
 const pages = { entries, scope: "server-token" };
+let pageError: Error | undefined;
 vi.mock("@raycast/api", () => ({
   List: { Dropdown: { Item: "Item" } },
   Action: { Style: {} },
@@ -40,7 +42,7 @@ vi.mock("@raycast/api", () => ({
   Keyboard: { Shortcut: { Common: {} } },
 }));
 vi.mock("@raycast/utils", () => ({
-  useCachedPromise: () => ({ data: pages }),
+  useCachedPromise: () => ({ data: pages, error: pageError }),
 }));
 vi.mock("react", () => ({
   useState: (initial: unknown) => [initial, vi.fn()],
@@ -60,7 +62,9 @@ vi.mock("../src/hooks/useWorkspace", () => ({
 vi.mock("../src/hooks/useOpenTodoData", () => ({
   useOpenTodoData: (options: unknown) => core(options),
 }));
-vi.mock("../src/components/OpenTodoErrorView", () => ({}));
+vi.mock("../src/components/OpenTodoErrorView", () => ({
+  OpenTodoErrorView: "ErrorView",
+}));
 vi.mock("../src/components/WorkspaceFeatureDisabledView", () => ({}));
 vi.mock("../src/components/WorkspaceSwitcherAction", () => ({
   WorkspaceSwitcherAction: "WorkspaceSwitcher",
@@ -83,4 +87,15 @@ it("shows only the selected workspace's totals once selection and tasks are avai
   expect(JSON.stringify(TimeTrackerCommand().props.children)).not.toContain(
     "work entry",
   );
+});
+
+it("surfaces the update prompt if a new page is malformed despite cached totals", () => {
+  core.mockReturnValue({ data, partitioner });
+  state.isLoaded = true;
+  pages.scope = "server-token";
+  pageError = new ServerUpdateRequiredError();
+  const view = TimeTrackerCommand().props.children;
+  expect(view.type).toBe("ErrorView");
+  expect(view.props.error).toBe(pageError);
+  pageError = undefined;
 });

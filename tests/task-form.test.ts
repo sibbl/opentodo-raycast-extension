@@ -136,6 +136,14 @@ describe("task form placement", () => {
     );
   });
 
+  it("waits for a selection instead of writing to a fallback for an ambiguous preferred name", async () => {
+    await submit({ requireWorkspaceChoice: true });
+    expect(client.createTask).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Choose a workspace" }),
+    );
+  });
+
   it("still permits edits of saved results with unknown placement", async () => {
     await submit({ mode: "edit", task: { id: "one", title: "Draft" } });
     expect(client.updateTask).toHaveBeenCalledOnce();

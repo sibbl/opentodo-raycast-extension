@@ -49,6 +49,8 @@ import {
   taskPlacementPatch,
 } from "../lib/workspaces";
 
+const CHOOSE_WORKSPACE = "__choose_workspace__";
+
 interface TaskFormProps {
   mode: "create" | "edit";
   task?: Task;
@@ -58,6 +60,7 @@ interface TaskFormProps {
   me?: MeResponse | null;
   workspaces: Workspace[];
   activeWorkspaceId: string;
+  requireWorkspaceChoice?: boolean;
   projects: Project[];
   sections: Section[];
   labels: Label[];
@@ -81,6 +84,7 @@ export function TaskForm({
   me,
   workspaces,
   activeWorkspaceId,
+  requireWorkspaceChoice = false,
   projects,
   sections,
   labels,
@@ -104,6 +108,7 @@ export function TaskForm({
     if (task) return partitioner.getTaskWorkspaceId(task);
     if (initialProjectId)
       return partitioner.getProjectWorkspaceId(initialProjectId);
+    if (requireWorkspaceChoice) return CHOOSE_WORKSPACE;
     const activeMatch = sortedWorkspaces.find(
       (w) => w.id === activeWorkspaceId,
     );
@@ -117,6 +122,7 @@ export function TaskForm({
     initialProjectId,
     sortedWorkspaces,
     activeWorkspaceId,
+    requireWorkspaceChoice,
     partitioner,
   ]);
 
@@ -330,6 +336,16 @@ export function TaskForm({
         style: Toast.Style.Failure,
         title: "Invalid estimate",
         message: "Estimate must be between 1 and 10080 minutes",
+      });
+      return;
+    }
+
+    if (workspaceId === CHOOSE_WORKSPACE) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Choose a workspace",
+        message:
+          "Multiple workspaces match your preference. Set a workspace ID in Preferences to avoid this prompt.",
       });
       return;
     }
@@ -556,7 +572,7 @@ export function TaskForm({
         />
       )}
       {descriptionLocked ? (
-        <Form.Description text="Notes is encrypted. Edit it in OpenTodo." />
+        <Form.Description text="Notes are encrypted. Edit it in OpenTodo." />
       ) : (
         <Form.TextArea
           id="description"
@@ -576,12 +592,22 @@ export function TaskForm({
           value={workspaceId}
           onChange={handleWorkspaceChange}
         >
+          {workspaceId === CHOOSE_WORKSPACE && (
+            <Form.Dropdown.Item
+              value={CHOOSE_WORKSPACE}
+              title="Multiple matches — choose a workspace"
+            />
+          )}
           {sortedWorkspaces.map((w) => (
             <Form.Dropdown.Item
               key={w.id}
               value={w.id}
               title={
-                w.default ? `${safeText(w.name)} (Default)` : safeText(w.name)
+                requireWorkspaceChoice
+                  ? `${safeText(w.name)} (${w.id})`
+                  : w.default
+                    ? `${safeText(w.name)} (Default)`
+                    : safeText(w.name)
               }
             />
           ))}

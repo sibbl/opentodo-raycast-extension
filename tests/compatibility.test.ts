@@ -39,6 +39,7 @@ describe("OpenTodo server requirements", () => {
   });
 
   it.each([
+    ["no timer start", { "/api/v1/time-entries": { get: {} } }],
     ["no timer patch", { "/api/v1/time-entries/{id}": {} }],
     ["no running entry", { "/api/v1/time-entries/running": {} }],
     ["no query", { "/api/v1/tasks/query": {} }],
@@ -235,4 +236,16 @@ describe("task state is required", () => {
       );
     },
   );
+});
+
+it.each([
+  {},
+  { id: "one" },
+  { id: "other", title: "Different task" },
+  { id: "one", title: "Task", description: 1 },
+])("requires an identifiable task before editing (%j)", async (response) => {
+  const fetchImpl = vi.fn().mockResolvedValue(Response.json(response));
+  await expect(
+    testClient({ serverUrl, apiToken, fetchImpl }).getTask("one"),
+  ).rejects.toThrow(hint);
 });

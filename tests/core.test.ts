@@ -597,6 +597,9 @@ describe("Quick Add pipeline", () => {
             },
           );
         }
+        if (url.endsWith("/api/v1/time-entries")) {
+          return Response.json({ id: "logged", ...body }, { status: 201 });
+        }
         return new Response(JSON.stringify({ id: "ok" }), {
           status: 201,
           headers: { "content-type": "application/json" },

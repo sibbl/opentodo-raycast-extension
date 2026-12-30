@@ -28,6 +28,7 @@ export function requireCurrentApi(api: ApiDescription): void {
     !paths["/api/v1/me"]?.get ||
     !paths["/api/v1/tasks/{id}"]?.get ||
     !paths["/api/v1/time-entries"]?.get ||
+    !paths["/api/v1/time-entries"]?.post ||
     !paths["/api/v1/time-entries/running"]?.get ||
     !paths["/api/v1/time-entries/{id}"]?.patch ||
     !Array.isArray(params) ||

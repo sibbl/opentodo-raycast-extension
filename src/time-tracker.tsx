@@ -15,6 +15,7 @@ import {
 import { showFailureToast, useCachedPromise } from "@raycast/utils";
 import { format } from "date-fns";
 import { useMemo, useState } from "react";
+import { ServerUpdateRequiredError } from "./api/errors";
 import { scopePrefix } from "./lib/cache";
 import { getExtensionPreferences, getOpenTodoClient } from "./api/instance";
 import type { Task, TimeEntry } from "./api/types";
@@ -321,9 +322,15 @@ export default function TimeTrackerCommand() {
         </List.Dropdown>
       }
     >
-      {(coreError && !coreData) || (error && !entriesData) ? (
+      {(coreError && !coreData) ||
+      (error && !entriesData) ||
+      error instanceof ServerUpdateRequiredError ? (
         <OpenTodoErrorView
-          error={coreError ?? error}
+          error={
+            error instanceof ServerUpdateRequiredError
+              ? error
+              : (coreError ?? error)
+          }
           title="Could not load time entries"
           onRetry={refreshAll}
         />

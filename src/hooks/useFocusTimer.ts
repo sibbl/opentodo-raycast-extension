@@ -78,7 +78,9 @@ export function useFocusTimer() {
         throw new Error("Timer changed. Refresh Focus and try again.");
       const saved = await run(Date.now() + current.offset);
       if (saved) cache.set(key, JSON.stringify(saved));
-      else cache.remove(key);
+      // An ordinary timer can be running while a different block is paused.
+      // Only clear a block that this action actually controlled.
+      else if (block) cache.remove(key);
       triggerMenuBarRefresh();
     }
     try {

@@ -116,3 +116,27 @@ describe("time entries across workspaces", () => {
     },
   );
 });
+
+describe("time entry write responses", () => {
+  it.each([{}, { ...entry, taskId: "other" }, { ...entry, endedAt: 5000 }])(
+    "requires a running entry for the requested task (%j)",
+    async (response) => {
+      const fetchImpl = vi.fn().mockResolvedValue(Response.json(response));
+      await expect(
+        testClient({ ...config, fetchImpl }).startTimer("task"),
+      ).rejects.toThrow(/update your opentodo/i);
+    },
+  );
+  it.each([
+    entry,
+    { ...entry, id: "another", endedAt: 5000 },
+    { ...entry, endedAt: 4000 },
+  ])("rejects a stale or unrelated stop response (%j)", async (response) => {
+    const fetchImpl = vi.fn().mockResolvedValue(Response.json(response));
+    await expect(
+      testClient({ ...config, fetchImpl }).updateTimeEntry(entry.id, {
+        endedAt: 5000,
+      }),
+    ).rejects.toThrow(/update your opentodo/i);
+  });
+});
