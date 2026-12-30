@@ -3,9 +3,9 @@ import { formatErrorMessage } from "./api/errors";
 import { getExtensionPreferences, getOpenTodoClient } from "./api/instance";
 import { getStoredWorkspaceId } from "./hooks/useWorkspace";
 import { fetchWorkspaceMetadata } from "./hooks/useWorkspaceMetadata";
-import { cacheCreatedNote, readCachedMetadata } from "./lib/cache";
+import { cacheCreatedNote } from "./lib/cache";
 import { getLocalToday } from "./lib/dates";
-import { safeText } from "./lib/e2ee";
+import { requireWritableText, safeText } from "./lib/e2ee";
 import { getNoteWebUrl } from "./lib/urls";
 import {
   ALL_WORKSPACES_ID,
@@ -35,13 +35,11 @@ export default async function QuickNoteCommand(
 
   try {
     const client = getOpenTodoClient();
-    const cachedMeta = readCachedMetadata();
     const [meta, storedWsId] = await Promise.all([
-      cachedMeta && cachedMeta.workspaces.length > 0
-        ? Promise.resolve(cachedMeta)
-        : fetchWorkspaceMetadata(),
+      fetchWorkspaceMetadata(client.scope),
       getStoredWorkspaceId(),
     ]);
+    requireWritableText(meta.me);
 
     const selection = {
       id: storedWsId === ALL_WORKSPACES_ID ? undefined : storedWsId,
@@ -71,6 +69,7 @@ export default async function QuickNoteCommand(
       let noteId: string;
       if (existingDaily) {
         if (bodyArg) {
+          requireWritableText(meta.me, existingDaily.description);
           await client.appendNote(existingDaily.id, bodyArg);
         }
         noteId = existingDaily.id;

@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { changedText } from "../src/lib/e2ee";
 import { taskState } from "./server";
 import NotesCommand from "../src/notes";
 import { WorkspacePartitioner } from "../src/lib/workspaces";
@@ -80,4 +81,25 @@ it("keeps notes, project and task backlinks inside the selected workspace", () =
   expect(preview).toContain("work project");
   expect(preview).toContain("work note");
   expect(preview).not.toContain("home");
+});
+
+it("writes only changed, readable fields of a task or note", () => {
+  expect(
+    changedText(
+      { title: "enc:v1:a", description: "old" },
+      "[Encrypted]",
+      "new",
+    ),
+  ).toEqual({ description: "new" });
+  expect(
+    changedText(
+      { title: "old", description: "enc:v2:b" },
+      " new ",
+      "[Encrypted]",
+    ),
+  ).toEqual({ title: "new" });
+  expect(
+    changedText({ title: "Title", description: "Body" }, "Title", ""),
+  ).toEqual({ description: "" });
+  expect(changedText({ title: "Title " }, "Title ", "")).toEqual({});
 });

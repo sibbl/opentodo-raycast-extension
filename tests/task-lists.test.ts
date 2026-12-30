@@ -35,6 +35,32 @@ describe("OpenTodo connection isolation", () => {
     expect(() => resolveCommandWorkspace([], {})).toThrow(/no workspace/i);
   });
 
+  it("resolves IDs before names and rejects ambiguous or stale write destinations", () => {
+    const home = { id: "default", name: "work", default: true };
+    const exact = { id: "work", name: "Team" };
+    const duplicate = { id: "other", name: " TEAM " };
+    const list = [home, exact, duplicate];
+    expect(resolveCommandWorkspace(list, {}, " work ")).toBe(exact);
+    expect(() => resolveCommandWorkspace(list, {}, "team")).toThrow(
+      /ambiguous.*workspace ID/,
+    );
+    expect(() => resolveCommandWorkspace(list, { preferred: "Team" })).toThrow(
+      /ambiguous/,
+    );
+    expect(() => resolveCommandWorkspace(list, { id: "Team" })).toThrow(
+      /unavailable/,
+    );
+    expect(() =>
+      resolveCommandWorkspace(list, { preferred: "removed" }),
+    ).toThrow(/not found/);
+    expect(
+      resolveWorkspaceSelection(list, { preferred: "team" }).activeWorkspace,
+    ).toBe(home);
+    expect(
+      resolveCommandWorkspace(list, { id: "other", preferred: "team" }),
+    ).toBe(duplicate);
+  });
+
   it("uses a stable digest of the server and entire token, even with matching prefixes", () => {
     const key = connectionScope({ serverUrl, apiToken });
     expect(key).toMatch(/^[a-f0-9]{64}$/);
@@ -53,7 +79,11 @@ describe("OpenTodo connection isolation", () => {
   });
 
   it("reads scoped preferences and surfaces access errors", async () => {
-    const prefs = { user: { id: "u" }, day_parts: true };
+    const prefs = {
+      user: { id: "u" },
+      day_parts: true,
+      encryption: { enabled: false },
+    };
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(Response.json(prefs))

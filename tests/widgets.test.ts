@@ -73,7 +73,7 @@ describe("Root Search widgets", () => {
       "d",
       "f",
     ]);
-    expect(ids(widgetTasks(tasks, "upcoming", today))).toEqual(["b", "d"]);
+    expect(ids(widgetTasks(tasks, "upcoming", today))).toEqual(["b", "d", "f"]);
     expect(ids(widgetTasks(tasks, "all", today)).sort()).toEqual([
       "a",
       "b",
@@ -90,6 +90,20 @@ describe("Root Search widgets", () => {
         today,
       ),
     ).toHaveLength(12);
+  });
+  it("includes starts through the seventh day and excludes deferred and Someday tasks beyond the window", () => {
+    const items = [
+      { ...task, id: "last", due: null, start: "2026-12-19" },
+      { ...task, id: "far", due: null, start: "2026-12-20" },
+      { ...task, id: "someday", due: { date: tomorrow }, start: "someday" },
+      { ...task, id: "tomorrow", due: { date: "2027-01-01" }, start: tomorrow },
+      { ...task, id: "deferred", due: { date: tomorrow }, start: "2026-12-20" },
+      { ...task, id: "today", due: null, start: today },
+    ];
+    expect(ids(widgetTasks(items, "upcoming", today)).sort()).toEqual([
+      "last",
+      "tomorrow",
+    ]);
   });
   it("keeps running task titles and actions inside the selected workspace and project", () => {
     const running = { id: "t", taskId: "a", startedAt: 1, endedAt: null };

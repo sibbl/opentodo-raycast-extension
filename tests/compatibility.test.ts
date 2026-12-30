@@ -13,7 +13,12 @@ describe("OpenTodo server requirements", () => {
       Response.json(
         url === openApiUrl
           ? { ...currentApi, info: { version: "dev" } }
-          : { tasks: [], task_state: {}, workspaces: [] },
+          : {
+              tasks: [],
+              task_state: {},
+              workspaces: [],
+              encryption: { enabled: false },
+            },
       ),
     );
     const client = new OpenTodoClient({ serverUrl, apiToken, fetchImpl });
@@ -34,6 +39,8 @@ describe("OpenTodo server requirements", () => {
   });
 
   it.each([
+    ["no timer patch", { "/api/v1/time-entries/{id}": {} }],
+    ["no running entry", { "/api/v1/time-entries/running": {} }],
     ["no query", { "/api/v1/tasks/query": {} }],
     ["no saved lists", { "/api/v1/views/{id}/tasks": {} }],
     [
@@ -68,6 +75,22 @@ describe("OpenTodo server requirements", () => {
       expect(fetchImpl.mock.calls[0][0]).toBe(openApiUrl);
     },
   );
+
+  it("requires a real encryption flag and allows a retry after upgrade", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(
+        Response.json({ encryption: { enabled: "false" } }),
+      )
+      .mockResolvedValueOnce(Response.json({ encryption: { enabled: false } }));
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
+    await expect(client.getMe()).rejects.toThrow(hint);
+    await expect(client.getMe()).rejects.toThrow(hint);
+    await expect(client.getMe()).resolves.toEqual({
+      encryption: { enabled: false },
+    });
+  });
 
   it("keeps a non-API page distinct from an older OpenTodo server", async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(

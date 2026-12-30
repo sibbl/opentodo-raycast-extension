@@ -1,7 +1,7 @@
 import { Tool } from "@raycast/api";
 import { getOpenTodoClient } from "../api/instance";
 import { getLocalToday } from "../lib/dates";
-import { safeText } from "../lib/e2ee";
+import { requireWritableText, safeText } from "../lib/e2ee";
 import { WorkspacePartitioner, getWriteWorkspaceId } from "../lib/workspaces";
 import { resolveToolWorkspace } from "./get-workspaces";
 
@@ -18,16 +18,18 @@ type Input = {
 
 export const confirmation: Tool.Confirmation<Input> = async (input) => ({
   message: input.isDaily
-    ? `Append to today's OpenTodo Daily Note?`
+    ? `Create today’s OpenTodo Daily Note or append to it?`
     : `Create OpenTodo note "${safeText(input.title)}"?`,
 });
 
 export default async function createNoteTool(input: Input) {
   const client = getOpenTodoClient();
-  const [workspaces, projects] = await Promise.all([
+  const [me, workspaces, projects] = await Promise.all([
+    client.getMe(),
     client.listWorkspaces(),
     client.listProjects(),
   ]);
+  requireWritableText(me);
   const targetWs = await resolveToolWorkspace(workspaces, input.workspace);
   const writeWsId = getWriteWorkspaceId(targetWs, {
     isScopedToken: client.isWorkspaceScopedToken,
@@ -41,7 +43,13 @@ export default async function createNoteTool(input: Input) {
       .filterNotes(notes, targetWs.id)
       .find((n) => !n.deleted_at && n.day === today);
     if (existing) {
-      if (input.body) await client.appendNote(existing.id, input.body);
+      if (!input.body?.trim()) {
+        throw new Error(
+          "Today's Daily Note already exists. Provide a body to append.",
+        );
+      }
+      requireWritableText(me, existing.description);
+      await client.appendNote(existing.id, input.body);
       return {
         id: existing.id,
         title: safeText(existing.title),

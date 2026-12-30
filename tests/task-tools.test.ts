@@ -4,7 +4,13 @@ import { getLocalToday } from "../src/lib/dates";
 import completeTask from "../src/tools/complete-task";
 import createNote from "../src/tools/create-note";
 import createTask from "../src/tools/create-task";
-import updateTask from "../src/tools/update-task";
+import logHabit from "../src/tools/log-habit";
+import manageTimer, {
+  confirmation as confirmTimer,
+} from "../src/tools/manage-timer";
+import updateTask, {
+  confirmation as confirmUpdate,
+} from "../src/tools/update-task";
 
 const client = vi.hoisted(() => ({
   getTask: vi.fn(),
@@ -16,8 +22,15 @@ const client = vi.hoisted(() => ({
   listLabels: vi.fn(),
   listNotes: vi.fn(),
   appendNote: vi.fn(),
+  createNote: vi.fn(),
+  startTimer: vi.fn(),
+  logHabit: vi.fn(),
+  parseQuickAdd: vi.fn(),
 }));
 
+vi.mock("../src/hooks/useMenuBarConfig", () => ({
+  triggerMenuBarRefresh: vi.fn(),
+}));
 vi.mock("../src/api/instance", () => ({ getOpenTodoClient: () => client }));
 vi.mock("../src/tools/get-workspaces", () => ({
   resolveToolWorkspace: async () => ({ id: "work", name: "Work" }),
@@ -27,11 +40,136 @@ describe("task tools", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     client.updateTask.mockResolvedValue({ id: "one" });
-    client.getMe.mockResolvedValue({});
+    client.getMe.mockResolvedValue({ encryption: { enabled: false } });
     client.listWorkspaces.mockResolvedValue([{ id: "work", name: "Work" }]);
     client.listProjects.mockResolvedValue([]);
     client.listLabels.mockResolvedValue([]);
     client.createTask.mockResolvedValue({ id: "one" });
+  });
+
+  it.each([{ encryption: { enabled: true } }, {}])(
+    "blocks all AI text writes before parsing or posting when encryption is enabled or unknown (%j)",
+    async (me) => {
+      client.getMe.mockResolvedValue(me);
+      client.getTask.mockResolvedValue({ title: "Work", body_version: "0" });
+      for (const operation of [
+        () => createTask({ text: "Private" }),
+        () => createTask({ text: "Private", rawTitle: true }),
+        () => createNote({ title: "Private" }),
+        () => createNote({ title: "Daily", body: "Private", isDaily: true }),
+        () => updateTask({ taskId: "one", title: "Private" }),
+        () => updateTask({ taskId: "one", description: "" }),
+        () => manageTimer({ action: "start", taskId: "one", note: "Private" }),
+        () => logHabit({ habitId: "one", note: "Private" }),
+      ])
+        await expect(operation()).rejects.toThrow(/encrypt/i);
+      for (const write of [
+        client.createTask,
+        client.parseQuickAdd,
+        client.createNote,
+        client.appendNote,
+        client.startTimer,
+        client.logHabit,
+        client.updateTask,
+      ])
+        expect(write).not.toHaveBeenCalled();
+      await updateTask({ taskId: "one", priority: 2 });
+      expect(client.updateTask).toHaveBeenCalledWith("one", { priority: 2 });
+    },
+  );
+
+  it("never edits a previously encrypted field even if the account now allows plaintext", async () => {
+    client.getTask.mockResolvedValue({
+      title: "enc:v1:t",
+      description: "enc:v2:d",
+      body_version: "0",
+    });
+    await expect(
+      updateTask({ taskId: "one", title: "Changed" }),
+    ).rejects.toThrow(/encrypt/i);
+    await expect(
+      updateTask({ taskId: "one", description: "" }),
+    ).rejects.toThrow(/encrypt/i);
+    client.listNotes.mockResolvedValue([
+      {
+        id: "n",
+        day: getLocalToday(),
+        workspace_id: "work",
+        description: "enc:v2:d",
+      },
+    ]);
+    await expect(
+      createNote({ title: "Daily", isDaily: true, body: "Append" }),
+    ).rejects.toThrow(/encrypt/i);
+    expect(client.updateTask).not.toHaveBeenCalled();
+    expect(client.appendNote).not.toHaveBeenCalled();
+  });
+
+  it("requires a fresh body version before replacing or clearing a task description", async () => {
+    client.getTask
+      .mockResolvedValueOnce({ title: "Task" })
+      .mockResolvedValueOnce({ body_version: "0" })
+      .mockResolvedValueOnce({ body_version: "newer" });
+    await expect(
+      updateTask({ taskId: "one", description: "new" }),
+    ).rejects.toThrow(/update your opentodo/i);
+    expect(client.updateTask).not.toHaveBeenCalled();
+    await updateTask({ taskId: "one", description: "new" });
+    expect(client.updateTask).toHaveBeenLastCalledWith(
+      "one",
+      { description: "new" },
+      { ifMatch: "0" },
+    );
+    await updateTask({ taskId: "one", description: "" });
+    expect(client.updateTask).toHaveBeenLastCalledWith(
+      "one",
+      { description: "" },
+      { ifMatch: "newer" },
+    );
+  });
+
+  it("explains destructive task changes and timer replacement before confirmation", async () => {
+    const message = (
+      await confirmUpdate({
+        taskId: "one",
+        title: "New title",
+        description: "",
+        dueDate: "",
+        deadline: "",
+        start: "someday",
+        priority: 1,
+      })
+    )?.message;
+    for (const change of [
+      "New title",
+      "Clear description",
+      "Clear due date and time",
+      "Clear deadline",
+      "clear start time",
+      "P1",
+    ])
+      expect(message).toContain(change);
+    expect(
+      (await confirmTimer({ action: "start", taskId: "one" }))?.message,
+    ).toMatch(/stop any running timer/i);
+    expect(await confirmTimer({ action: "status" })).toBeUndefined();
+  });
+
+  it("rejects no-op edits and empty appends without reporting a successful write", async () => {
+    client.listNotes.mockResolvedValue([
+      { id: "n", day: getLocalToday(), workspace_id: "work" },
+    ]);
+    for (const body of [undefined, "  "])
+      await expect(
+        createNote({ title: "Daily", isDaily: true, body }),
+      ).rejects.toThrow(/body to append/i);
+    await expect(updateTask({ taskId: "one" })).rejects.toThrow(/change/i);
+    await expect(updateTask({ taskId: "one", priority: 99 })).rejects.toThrow(
+      /priority/i,
+    );
+    expect(client.updateTask).not.toHaveBeenCalled();
+    expect(client.createNote).not.toHaveBeenCalled();
+    expect(client.appendNote).not.toHaveBeenCalled();
   });
 
   it("does not submit an edit after a failed read", async () => {

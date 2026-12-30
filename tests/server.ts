@@ -10,6 +10,11 @@ export const currentApi = {
     },
     "/api/v1/tasks/query": { post: {} },
     "/api/v1/views/{id}/tasks": { get: {} },
+    "/api/v1/me": { get: {} },
+    "/api/v1/tasks/{id}": { get: {} },
+    "/api/v1/time-entries": { get: {} },
+    "/api/v1/time-entries/running": { get: {} },
+    "/api/v1/time-entries/{id}": { patch: {} },
   },
 };
 

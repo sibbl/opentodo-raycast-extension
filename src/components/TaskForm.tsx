@@ -13,6 +13,7 @@ import { showFailureToast } from "@raycast/utils";
 import { format } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatErrorMessage } from "../api/errors";
+import { requireBodyVersion } from "../api/compatibility";
 import { getOpenTodoClient } from "../api/instance";
 import type {
   DayPart,
@@ -34,7 +35,12 @@ import {
   getNextMonthSector,
   getNextWeekSector,
 } from "../lib/dates";
-import { safeText } from "../lib/e2ee";
+import {
+  changedText,
+  isEncryptedValue,
+  requireWritableText,
+  safeText,
+} from "../lib/e2ee";
 import {
   WorkspacePartitioner,
   getWriteWorkspaceId,
@@ -127,14 +133,16 @@ export function TaskForm({
     return resolvedDefaultWsId;
   }, [userWorkspaceId, sortedWorkspaces, resolvedDefaultWsId]);
 
-  const userTypedTitle = useRef(false);
+  const titleLocked = isEncryptedValue(task?.title);
+  const descriptionLocked = isEncryptedValue(task?.description);
+  const prefillConsumed = useRef(Boolean(initialTitle));
   const userTouchedBillable = useRef(false);
 
   const [title, setTitle] = useState<string>(
-    task ? safeText(task.title) : initialTitle,
+    task ? (titleLocked ? "" : task.title) : initialTitle,
   );
   const [description, setDescription] = useState<string>(
-    task ? safeText(task.description) : "",
+    descriptionLocked ? "" : (task?.description ?? ""),
   );
   const [projectId, setProjectId] = useState<string>(
     task?.project_id ?? initialProjectId ?? "",
@@ -176,10 +184,11 @@ export function TaskForm({
   useEffect(() => {
     if (
       mode === "create" &&
-      !userTypedTitle.current &&
+      !prefillConsumed.current &&
       initialTitle &&
       !title
     ) {
+      prefillConsumed.current = true;
       setTitle(initialTitle);
     }
   }, [mode, initialTitle, title]);
@@ -285,7 +294,7 @@ export function TaskForm({
   async function handleSubmit() {
     if (isSubmitting) return;
     const cleanTitle = title.trim();
-    if (!cleanTitle) {
+    if (!titleLocked && !cleanTitle) {
       await showToast({
         style: Toast.Style.Failure,
         title: "Title is required",
@@ -413,6 +422,7 @@ export function TaskForm({
       };
 
       try {
+        requireWritableText(await client.getMe());
         const created = await client.createTask(payload, {
           defaultReminder: Boolean(due),
         });
@@ -439,7 +449,7 @@ export function TaskForm({
             await closeMainWindow();
             await popToRoot({ clearSearchBar: true });
           } else {
-            userTypedTitle.current = false;
+            prefillConsumed.current = true;
             setTitle("");
             setDescription("");
           }
@@ -453,8 +463,7 @@ export function TaskForm({
       }
     } else if (task) {
       const patch: TaskPatchInput = {
-        title: cleanTitle,
-        description,
+        ...changedText(task, title, description),
         ...taskPlacementPatch(task, {
           originalWorkspaceId: resolvedDefaultWsId,
           workspace: activeWorkspace,
@@ -478,8 +487,14 @@ export function TaskForm({
       };
 
       try {
+        if (patch.title !== undefined || patch.description !== undefined) {
+          requireWritableText(await client.getMe());
+        }
         const updated = await client.updateTask(task.id, patch, {
-          ifMatch: task.body_version ?? undefined,
+          ifMatch:
+            patch.description !== undefined
+              ? requireBodyVersion(task.body_version)
+              : undefined,
         });
         await showToast({ style: Toast.Style.Success, title: "Task Updated" });
         await onSaved?.(updated);
@@ -525,24 +540,32 @@ export function TaskForm({
         </ActionPanel>
       }
     >
-      <Form.TextField
-        id="title"
-        title="Title"
-        placeholder="What needs to be done?"
-        value={title}
-        onChange={(val) => {
-          userTypedTitle.current = true;
-          setTitle(val);
-        }}
-        autoFocus
-      />
-      <Form.TextArea
-        id="description"
-        title="Notes (Markdown)"
-        placeholder="Optional Markdown notes or [[links]]…"
-        value={description}
-        onChange={setDescription}
-      />
+      {titleLocked ? (
+        <Form.Description text="Title is encrypted. Edit it in OpenTodo." />
+      ) : (
+        <Form.TextField
+          id="title"
+          title="Title"
+          placeholder="What needs to be done?"
+          value={title}
+          onChange={(val) => {
+            prefillConsumed.current = true;
+            setTitle(val);
+          }}
+          autoFocus
+        />
+      )}
+      {descriptionLocked ? (
+        <Form.Description text="Notes is encrypted. Edit it in OpenTodo." />
+      ) : (
+        <Form.TextArea
+          id="description"
+          title="Notes (Markdown)"
+          placeholder="Optional Markdown notes or [[links]]…"
+          value={description}
+          onChange={setDescription}
+        />
+      )}
 
       <Form.Separator />
 

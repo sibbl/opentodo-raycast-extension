@@ -73,6 +73,7 @@ describe("widget refresh deadline", () => {
     const signal = AbortSignal.timeout(24000);
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       Response.json({
+        encryption: { enabled: false },
         workspaces: [],
         projects: [],
         tasks: [],

@@ -4,6 +4,7 @@ import { WorkspacePartitioner } from "../src/lib/workspaces";
 
 const { client, showToast, pop } = vi.hoisted(() => ({
   client: {
+    getMe: vi.fn(),
     createTask: vi.fn(),
     updateTask: vi.fn(),
     isWorkspaceScopedToken: true,
@@ -23,11 +24,22 @@ vi.mock("@raycast/api", () => ({
   showToast,
   useNavigation: () => ({ pop }),
 }));
+const hooks: unknown[] = [];
+let index = 0;
 vi.mock("react", () => ({
-  useState: (value: unknown) => [value, vi.fn()],
-  useRef: (value: unknown) => ({ current: value }),
+  useState: (value: unknown) => {
+    const key = index++;
+    if (!(key in hooks)) hooks[key] = value;
+    return [
+      hooks[key],
+      (next: unknown) => {
+        hooks[key] = next;
+      },
+    ];
+  },
+  useRef: (value: unknown) => (hooks[index++] ??= { current: value }),
   useMemo: (fn: () => unknown) => fn(),
-  useEffect: vi.fn(),
+  useEffect: (fn: () => void) => fn(),
 }));
 
 const workspaces = [
@@ -35,7 +47,12 @@ const workspaces = [
   { id: "work", name: "Work" },
 ];
 
-function submit(overrides: Partial<Parameters<typeof TaskForm>[0]> = {}) {
+function submit(
+  overrides: Partial<Parameters<typeof TaskForm>[0]> = {},
+  rerender = false,
+) {
+  if (!rerender) hooks.length = 0;
+  index = 0;
   const form = TaskForm({
     mode: "create",
     initialTitle: "Draft",
@@ -59,6 +76,7 @@ function submit(overrides: Partial<Parameters<typeof TaskForm>[0]> = {}) {
 describe("task form placement", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    client.getMe.mockResolvedValue({ encryption: { enabled: false } });
     client.createTask.mockResolvedValue({ id: "one", title: "Draft" });
     client.updateTask.mockResolvedValue({ id: "one", title: "Draft" });
   });
@@ -83,6 +101,39 @@ describe("task form placement", () => {
     await submit({ initialProjectId: "unavailable" });
     expect(client.createTask).not.toHaveBeenCalled();
     expect(pop).not.toHaveBeenCalled();
+  });
+
+  it.each(["enc:v1:secret", "enc:v2:secret"])(
+    "omits encrypted fields on metadata-only edits (%s)",
+    async (ciphertext) => {
+      client.getMe.mockResolvedValue({ encryption: { enabled: true } });
+      await submit({
+        mode: "edit",
+        task: {
+          id: "one",
+          title: ciphertext,
+          description: ciphertext,
+          priority: 2,
+        },
+      });
+      expect(client.updateTask).toHaveBeenCalledOnce();
+      const patch = client.updateTask.mock.calls[0][1];
+      expect(patch.priority).toBe(2);
+      expect(patch).not.toHaveProperty("title");
+      expect(patch).not.toHaveProperty("description");
+      expect(JSON.stringify(patch)).not.toContain("[Encrypted]");
+    },
+  );
+
+  it("does not reapply the initial clipboard title after submission and re-render", async () => {
+    const props = { isRootCommand: true, initialTitle: "Clipboard" };
+    await submit(props);
+    await submit(props, true);
+    await submit(props, true);
+    expect(client.createTask).toHaveBeenCalledOnce();
+    expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Title is required" }),
+    );
   });
 
   it("still permits edits of saved results with unknown placement", async () => {

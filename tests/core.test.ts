@@ -1,6 +1,6 @@
 import { taskState, testClient } from "./server";
 import { describe, expect, it, vi } from "vitest";
-import { normalizeServerUrl } from "../src/api/client";
+import { normalizeServerUrl, OpenTodoClient } from "../src/api/client";
 import { OpenTodoApiError } from "../src/api/errors";
 import type {
   CustomFieldDef,
@@ -38,6 +38,39 @@ describe("OpenTodoClient", () => {
     );
     expect(() => normalizeServerUrl("")).toThrow(OpenTodoApiError);
   });
+
+  it.each([
+    "http://localhost:18787",
+    "http://127.0.0.1:8080",
+    "http://127.99.2.3/base",
+    "http://[::1]:8000",
+    "https://todo.example/base",
+  ])("accepts HTTPS and HTTP loopback servers (%s)", (url) => {
+    expect(normalizeServerUrl(url)).toBe(url);
+  });
+
+  it.each([
+    "http://example.org",
+    "http://192.168.1.1",
+    "http://localhost.example",
+    "http://127.0.0.1.example",
+    "http://[::2]",
+    "http://127.0.0.1@other.example",
+    "https://user:secret@example.com",
+    "https://example.com?token=secret",
+    "http://0.0.0.0",
+    "not a URL with secret",
+  ])(
+    "rejects unsafe URLs before discovery or sending a token (%s)",
+    (serverUrl) => {
+      const fetchImpl = vi.fn();
+      const connect = () =>
+        new OpenTodoClient({ serverUrl, apiToken: "secret", fetchImpl });
+      expect(connect).toThrow(OpenTodoApiError);
+      expect(connect).not.toThrow(/secret/);
+      expect(fetchImpl).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses HTTP redirects to protect Bearer tokens", async () => {
     const fakeFetch = vi.fn().mockResolvedValue(
