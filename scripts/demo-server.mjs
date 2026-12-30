@@ -728,6 +728,9 @@ const server = http.createServer(async (req, res) => {
       "/api/v1/tasks/query": { post: {} },
       "/api/v1/views/{id}/tasks": { get: {} },
       "/api/v1/me": { get: {} },
+      "/api/v1/notes": { get: {}, post: {} },
+      "/api/v1/notes/{id}/append": { post: { parameters: [{ name: "id" }] } },
+      "/api/v1/daily-notes/{day}": { put: { parameters: [{ name: "day" }] } },
       "/api/v1/tasks/{id}": { get: {} },
       "/api/v1/time-entries": { get: {}, post: {} },
       "/api/v1/time-entries/running": { get: {} },
@@ -780,7 +783,43 @@ const server = http.createServer(async (req, res) => {
     });
     return sendJson(res, 200, { tasks, ...(url.searchParams.get("include_state") === "true" ? { task_state } : {}) });
   }
-  if (p === "/api/v1/notes" && method === "GET") return sendJson(res, 200, { notes: state.notes });
+  if (p === "/api/v1/notes" && method === "GET") {
+    const all = url.searchParams.get("include_deleted") === "true";
+    return sendJson(res, 200, { notes: state.notes.filter(n => all || !n.deleted_at) });
+  }
+  if (p === "/api/v1/notes" && method === "POST") {
+    const body = await readJsonBody(req);
+    if ("day" in body) return sendJson(res, 403, { error: { code: "forbidden", message: "Use daily-notes" } });
+    const note = { ...body, id: `n-demo-${Date.now()}`, body_version: "0", created_at: Date.now() };
+    state.notes.push(note);
+    return sendJson(res, 201, note);
+  }
+  const dailyMatch = /^\/api\/v1\/daily-notes\/(\d{4}-\d{2}-\d{2})$/.exec(p);
+  if (dailyMatch && method === "PUT") {
+    const day = dailyMatch[1];
+    const existing = state.notes.find(n => n.day === day);
+    if (existing) {
+      existing.deleted_at = null;
+      return sendJson(res, 200, existing);
+    }
+    const note = { id: `n-daily-${day}`, day, title: day, description: "## Plan", body_version: "0", created_at: Date.now() };
+    state.notes.push(note);
+    return sendJson(res, 201, note);
+  }
+  const noteMatch = /^\/api\/v1\/notes\/([^/]+)(\/append)?$/.exec(p);
+  if (noteMatch) {
+    const note = state.notes.find(n => n.id === decodeURIComponent(noteMatch[1]));
+    if (!note) return sendJson(res, 404, { error: { code: "not_found", message: "Note not found" } });
+    if (method === "GET") return sendJson(res, 200, note);
+    if (method === "DELETE") note.deleted_at = Date.now();
+    if (method === "POST" && noteMatch[2]) {
+      const { id = `a-${Date.now()}`, text } = await readJsonBody(req);
+      note.appends ??= [];
+      const existing = note.appends.find(a => a.id === id);
+      if (!existing) note.appends.push({ id, text });
+      return sendJson(res, existing ? 200 : 201, { append_id: id, body_version: note.body_version });
+    }
+  }
   if (p === "/api/v1/habits" && method === "GET") return sendJson(res, 200, { today: ymdOffset(0), habits: state.habits, server_time: Date.now() });
   if (p === "/api/v1/objectives" && method === "GET") return sendJson(res, 200, { objectives: state.objectives });
   if (p === "/api/v1/rules" && method === "GET") return sendJson(res, 200, { rules: state.rules });

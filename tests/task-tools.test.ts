@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ServerUpdateRequiredError } from "../src/api/errors";
 import { getLocalToday } from "../src/lib/dates";
 import completeTask from "../src/tools/complete-task";
-import createNote from "../src/tools/create-note";
+import createNote, {
+  confirmation as confirmNote,
+} from "../src/tools/create-note";
 import createTask from "../src/tools/create-task";
 import logHabit from "../src/tools/log-habit";
 import manageTimer, {
@@ -21,6 +23,8 @@ const client = vi.hoisted(() => ({
   listProjects: vi.fn(),
   listLabels: vi.fn(),
   listNotes: vi.fn(),
+  getOrCreateDailyNote: vi.fn(),
+  isWorkspaceScopedToken: false,
   appendNote: vi.fn(),
   createNote: vi.fn(),
   startTimer: vi.fn(),
@@ -39,6 +43,7 @@ vi.mock("../src/tools/get-workspaces", () => ({
 describe("task tools", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    client.isWorkspaceScopedToken = false;
     client.updateTask.mockResolvedValue({ id: "one" });
     client.getMe.mockResolvedValue({ encryption: { enabled: false } });
     client.listWorkspaces.mockResolvedValue([{ id: "work", name: "Work" }]);
@@ -68,6 +73,7 @@ describe("task tools", () => {
         client.parseQuickAdd,
         client.createNote,
         client.appendNote,
+        client.getOrCreateDailyNote,
         client.startTimer,
         client.logHabit,
         client.updateTask,
@@ -170,6 +176,102 @@ describe("task tools", () => {
     expect(client.updateTask).not.toHaveBeenCalled();
     expect(client.createNote).not.toHaveBeenCalled();
     expect(client.appendNote).not.toHaveBeenCalled();
+  });
+
+  it("uses the server daily note and appends without replacing its template", async () => {
+    const day = getLocalToday();
+    client.listNotes.mockResolvedValue([]);
+    client.listProjects.mockResolvedValue([
+      { id: "child", parent_id: "root" },
+      { id: "root", workspace_id: "work" },
+    ]);
+    client.getOrCreateDailyNote.mockResolvedValue({
+      id: "daily",
+      day,
+      title: day,
+      description: "Template",
+      project_id: "child",
+    });
+    const input = { title: "Ignored", body: "Entry", isDaily: true };
+    expect((await confirmNote(input))?.message).toMatch(/create or restore/i);
+    await expect(createNote(input)).resolves.toMatchObject({
+      id: "daily",
+      day,
+      title: day,
+      appended: true,
+    });
+    expect(client.getOrCreateDailyNote).toHaveBeenCalledWith(day);
+    expect(client.createNote).not.toHaveBeenCalled();
+    expect(client.appendNote).toHaveBeenCalledWith("daily", "Entry");
+    await expect(
+      createNote({ ...input, body: undefined }),
+    ).resolves.toMatchObject({ id: "daily", appended: false });
+    expect(client.appendNote).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { workspace_id: "home" },
+    { workspace_id: "removed" },
+    { project_id: "missing" },
+    { project_id: "foreign" },
+    { project_id: "orphan" },
+    { project_id: "cycle" },
+  ])(
+    "keeps daily capture text out of other and unknown workspaces (%j)",
+    async (fields) => {
+      client.listWorkspaces.mockResolvedValue([
+        { id: "work", name: "Work", default: true },
+        { id: "home", name: "Home" },
+      ]);
+      client.listProjects.mockResolvedValue([
+        { id: "foreign", workspace_id: "removed" },
+        { id: "orphan", parent_id: "missing" },
+        { id: "cycle", parent_id: "cycle" },
+      ]);
+      const note = { id: "n", day: getLocalToday(), ...fields };
+      client.listNotes.mockResolvedValueOnce([note]).mockResolvedValueOnce([]);
+      client.getOrCreateDailyNote.mockResolvedValue(note);
+      const input = { title: "Daily", body: "Private", isDaily: true };
+      await expect(createNote(input)).rejects.toThrow(/outside the selected/);
+      expect(client.getOrCreateDailyNote).not.toHaveBeenCalled();
+      await expect(createNote(input)).rejects.toThrow(/outside the selected/);
+      expect(client.getOrCreateDailyNote).toHaveBeenCalledTimes(1);
+      expect(client.createNote).not.toHaveBeenCalled();
+      expect(client.appendNote).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never chooses between multiple daily notes by list order", async () => {
+    const day = getLocalToday();
+    client.listNotes.mockResolvedValue([
+      { id: "a", day, workspace_id: "work" },
+      { id: "b", day, workspace_id: "work" },
+    ]);
+    await expect(
+      createNote({ title: "Daily", body: "Private", isDaily: true }),
+    ).rejects.toThrow(/multiple daily notes/i);
+    expect(client.getOrCreateDailyNote).not.toHaveBeenCalled();
+    expect(client.appendNote).not.toHaveBeenCalled();
+  });
+
+  it("allows standalone notes but blocks daily creation and appending for scoped tokens", async () => {
+    client.isWorkspaceScopedToken = true;
+    client.listNotes
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "n", day: getLocalToday(), workspace_id: "work" },
+      ]);
+    const input = { title: "Daily", body: "Private", isDaily: true };
+    await expect(createNote(input)).rejects.toThrow(/account-wide/);
+    await expect(createNote(input)).rejects.toThrow(/account-wide/);
+    expect(client.getOrCreateDailyNote).not.toHaveBeenCalled();
+    expect(client.appendNote).not.toHaveBeenCalled();
+    client.createNote.mockResolvedValue({ id: "s", title: "Standalone" });
+    await createNote({ title: "Standalone" });
+    expect(client.createNote).toHaveBeenCalledWith({
+      title: "Standalone",
+      workspace_id: "work",
+    });
   });
 
   it("does not submit an edit after a failed read", async () => {

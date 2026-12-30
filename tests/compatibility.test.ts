@@ -39,6 +39,15 @@ describe("OpenTodo server requirements", () => {
   });
 
   it.each([
+    ["no note list", { "/api/v1/notes": { post: {} } }],
+    ["no note create", { "/api/v1/notes": { get: {} } }],
+    ["no note append", { "/api/v1/notes/{id}/append": {} }],
+    ["no append id", { "/api/v1/notes/{id}/append": { post: {} } }],
+    ["no daily note", { "/api/v1/daily-notes/{day}": {} }],
+    [
+      "no daily date",
+      { "/api/v1/daily-notes/{day}": { put: { parameters: [] } } },
+    ],
     ["no timer start", { "/api/v1/time-entries": { get: {} } }],
     ["no timer patch", { "/api/v1/time-entries/{id}": {} }],
     ["no running entry", { "/api/v1/time-entries/running": {} }],
@@ -248,4 +257,36 @@ it.each([
   await expect(
     testClient({ serverUrl, apiToken, fetchImpl }).getTask("one"),
   ).rejects.toThrow(hint);
+});
+
+describe("daily note responses", () => {
+  const day = "2026-12-27";
+  const note = { id: "n", title: day, day };
+  it.each([
+    { ...note, day: "2026-12-28" },
+    { ...note, deleted_at: 5 },
+    { ...note, id: "" },
+    { ...note, description: 5 },
+    { ...note, workspace_id: false },
+    { ...note, project_id: ["foreign"] },
+  ])("rejects a mismatched or malformed daily note (%j)", async (response) => {
+    const client = testClient({
+      serverUrl,
+      apiToken,
+      fetchImpl: async () => Response.json(response),
+    });
+    await expect(client.getOrCreateDailyNote(day)).rejects.toThrow(hint);
+  });
+
+  it("does not mistake an incomplete list for a missing daily note or an unconfirmed append for success", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ notes: [{ day }] }))
+      .mockResolvedValueOnce(Response.json({ append_id: "another" }));
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
+    await expect(client.listNotes()).rejects.toThrow(hint);
+    await expect(client.listNotes()).rejects.toThrow(hint);
+    await expect(client.appendNote("n", "Text")).rejects.toThrow(hint);
+  });
 });

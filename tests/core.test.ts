@@ -72,6 +72,46 @@ describe("OpenTodoClient", () => {
     },
   );
 
+  it("requests only the canonical day and keeps one append ID across retries", async () => {
+    const day = "2026-12-27";
+    const note = { day, title: day, id: "n", description: "Template" };
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(note, { status: 201 }))
+      .mockResolvedValueOnce(
+        Response.json({}, { status: 503, headers: { "Retry-After": "0" } }),
+      )
+      .mockImplementationOnce(async (_, init) =>
+        Response.json({ append_id: JSON.parse(String(init?.body)).id }),
+      );
+    const client = testClient({
+      serverUrl: "https://todo.example.com",
+      apiToken: "ot_test",
+      fetchImpl,
+    });
+    await expect(client.getOrCreateDailyNote(day)).resolves.toEqual(note);
+    await client.appendNote(note.id, "Text");
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      1,
+      `https://todo.example.com/api/v1/daily-notes/${day}`,
+      expect.objectContaining({
+        method: "PUT",
+        body: undefined,
+        redirect: "manual",
+        headers: expect.objectContaining({
+          "Idempotency-Key": expect.any(String),
+        }),
+      }),
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    const append = fetchImpl.mock.calls[1][1];
+    expect(JSON.parse(String(append?.body))).toEqual({
+      id: expect.any(String),
+      text: "Text",
+    });
+    expect(fetchImpl.mock.calls[2][1]?.body).toBe(append?.body);
+  });
+
   it("refuses HTTP redirects to protect Bearer tokens", async () => {
     const fakeFetch = vi.fn().mockResolvedValue(
       new Response(null, {

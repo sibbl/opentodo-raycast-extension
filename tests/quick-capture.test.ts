@@ -3,15 +3,19 @@ import { LaunchType } from "@raycast/api";
 import quickAdd from "../src/quick-add";
 import quickNote from "../src/quick-note";
 
-const { client, fresh, toast } = vi.hoisted(() => ({
+const { client, fresh, toast, confirm } = vi.hoisted(() => ({
   client: {
     scope: "server-token",
     parseQuickAdd: vi.fn(),
     createTask: vi.fn(),
     createNote: vi.fn(),
+    listNotes: vi.fn(),
+    getOrCreateDailyNote: vi.fn(),
+    appendNote: vi.fn(),
   },
   fresh: vi.fn(),
-  toast: { title: "", message: "" },
+  confirm: vi.fn(),
+  toast: { title: "", message: "", hide: vi.fn() },
 }));
 vi.mock("@raycast/api", () => ({
   LaunchType: { UserInitiated: "userInitiated" },
@@ -24,7 +28,10 @@ vi.mock("../src/api/instance", () => ({
   getOpenTodoClient: () => client,
   getExtensionPreferences: () => ({ serverUrl: "https://example.org" }),
 }));
-vi.mock("../src/lib/ui", () => ({ commandShortcut: vi.fn() }));
+vi.mock("../src/lib/ui", () => ({
+  commandShortcut: vi.fn(),
+  confirmDailyCreation: confirm,
+}));
 vi.mock("../src/hooks/useWorkspace", () => ({
   getStoredWorkspaceId: async () => "old",
 }));
@@ -64,6 +71,25 @@ describe("quick capture", () => {
     client.createTask.mockResolvedValue({ id: "t", title: "Task" });
     client.createNote.mockResolvedValue({ id: "n", title: "Note" });
     fresh.mockResolvedValue(metadata);
+  });
+  it("confirms daily creation and cancels without sending text", async () => {
+    client.listNotes.mockResolvedValue([]);
+    confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const captureDaily = () =>
+      quickNote({
+        launchType: LaunchType.UserInitiated,
+        arguments: { title: "daily", body: "Entry", workspace: "Personal" },
+      });
+    await captureDaily();
+    expect(toast.hide).toHaveBeenCalledOnce();
+    expect(client.createNote).not.toHaveBeenCalled();
+    expect(client.getOrCreateDailyNote).not.toHaveBeenCalled();
+    expect(client.appendNote).not.toHaveBeenCalled();
+    client.getOrCreateDailyNote.mockResolvedValue({ id: "n", title: "Today" });
+    await captureDaily();
+    expect(client.getOrCreateDailyNote).toHaveBeenCalledOnce();
+    expect(client.appendNote).toHaveBeenCalledWith("n", "Entry");
+    expect(toast.title).toMatch(/appended/i);
   });
   it("resolves renamed workspaces from fresh scoped metadata before both writes", async () => {
     await capture("Team");
