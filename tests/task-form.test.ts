@@ -125,6 +125,14 @@ describe("task form placement", () => {
     },
   );
 
+  it("edits an untitled task without adding a title or using prefill", async () => {
+    await submit({ mode: "edit", task: { id: "untitled", priority: 2 } });
+    expect(client.updateTask).toHaveBeenCalledOnce();
+    expect(client.updateTask.mock.calls[0][1].priority).toBe(2);
+    expect(client.updateTask.mock.calls[0][1]).not.toHaveProperty("title");
+    expect(client.getMe).not.toHaveBeenCalled();
+  });
+
   it("does not reapply the initial clipboard title after submission and re-render", async () => {
     const props = { isRootCommand: true, initialTitle: "Clipboard" };
     await submit(props);

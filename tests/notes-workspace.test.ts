@@ -69,6 +69,7 @@ const projects = sources.map((source) => ({
 }));
 const notes = [
   { id: "target", title: "Target", workspace_id: "work" },
+  { id: "untitled", description: "Body only", workspace_id: "work" },
   ...sources.map((source) => ({ ...source, title: source.id + " note" })),
 ];
 
@@ -109,6 +110,17 @@ it("keeps notes, project and task backlinks inside the selected workspace", () =
   expect(preview).toContain("work project");
   expect(preview).toContain("work note");
   expect(preview).not.toContain("home");
+});
+
+it("displays an untitled note and omits the fallback label on edit", () => {
+  const rows = NotesCommand().props.children;
+  const row = rows.find((item: { key: string }) => item.key === "untitled");
+  expect(row.props.title).toBe("Untitled Note");
+  expect(row.props.detail.props.markdown).toContain("# Untitled Note");
+  expect(row.props.detail.props.markdown).toContain("Body only");
+  expect(changedText({ description: "Body only" }, "", "Updated")).toEqual({
+    description: "Updated",
+  });
 });
 
 it("writes only changed, readable fields of a task or note", () => {

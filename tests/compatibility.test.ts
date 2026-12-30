@@ -249,7 +249,7 @@ describe("task state is required", () => {
 
 it.each([
   {},
-  { id: "one" },
+  { id: "one", title: false },
   { id: "other", title: "Different task" },
   { id: "one", title: "Task", description: 1 },
 ])("requires an identifiable task before editing (%j)", async (response) => {
@@ -257,6 +257,27 @@ it.each([
   await expect(
     testClient({ serverUrl, apiToken, fetchImpl }).getTask("one"),
   ).rejects.toThrow(hint);
+});
+
+it("accepts untitled notes and tasks without inserting a display title into the API data", async () => {
+  const notes = [
+    { id: "a" },
+    { id: "b", title: "" },
+    { id: "c", description: "Body" },
+  ];
+  const task = { id: "one", description: "Details" };
+  const daily = { id: "today", day: "2026-12-27" };
+  const fetchImpl = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ notes }))
+    .mockResolvedValueOnce(Response.json(task))
+    .mockResolvedValueOnce(Response.json(daily));
+  const client = testClient({ serverUrl, apiToken: "ot_test", fetchImpl });
+  await expect(client.listNotes()).resolves.toStrictEqual(notes);
+  await expect(client.getTask(task.id)).resolves.toStrictEqual(task);
+  await expect(client.getOrCreateDailyNote(daily.day)).resolves.toStrictEqual(
+    daily,
+  );
 });
 
 describe("daily note responses", () => {
@@ -267,6 +288,7 @@ describe("daily note responses", () => {
     { ...note, deleted_at: 5 },
     { ...note, id: "" },
     { ...note, description: 5 },
+    { ...note, title: 5 },
     { ...note, workspace_id: false },
     { ...note, project_id: ["foreign"] },
   ])("rejects a mismatched or malformed daily note (%j)", async (response) => {
