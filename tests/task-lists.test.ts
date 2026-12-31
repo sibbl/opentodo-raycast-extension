@@ -171,6 +171,38 @@ describe("server-evaluated saved views", () => {
 });
 
 describe("unsaved task queries", () => {
+  function queryClient(fetchImpl: typeof fetch) {
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
+    vi.spyOn(client, "getMe").mockResolvedValue({
+      encryption: { enabled: false },
+    });
+    return client;
+  }
+
+  it("checks the account again before each filter, even after a successful query", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ encryption: { enabled: false } }))
+      .mockResolvedValueOnce(Response.json({ tasks: [] }))
+      .mockResolvedValueOnce(Response.json({ encryption: { enabled: true } }))
+      .mockResolvedValueOnce(Response.json({}));
+    const client = testClient({ serverUrl, apiToken, fetchImpl });
+    await client.queryTasks("p1", "work");
+    await expect(client.queryTasks("@secret", "work")).rejects.toThrow(
+      /encrypt/i,
+    );
+    await expect(client.queryTasks("@secret", "work")).rejects.toThrow(
+      /update/i,
+    );
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      serverUrl + "/api/v1/me",
+      serverUrl + "/api/v1/tasks/query",
+      serverUrl + "/api/v1/me",
+      serverUrl + "/api/v1/me",
+    ]);
+    expect(JSON.stringify(fetchImpl.mock.calls)).not.toContain("secret");
+  });
+
   it("keeps live results while typing only within the same connection and workspace", async () => {
     const current = {
       query: "p1",
@@ -182,7 +214,7 @@ describe("unsaved task queries", () => {
       .fn()
       .mockResolvedValueOnce(Response.json({ tasks: [{ id: "old" }] }))
       .mockResolvedValueOnce(Response.json({ tasks: [{ id: "new" }] }));
-    const client = testClient({ serverUrl, apiToken, fetchImpl });
+    const client = queryClient(fetchImpl);
     const previous = await loadTaskLists(client, [current]);
     expect(previous[taskListKey(next)].tasks[0].id).toBe("old");
     expect(
@@ -212,7 +244,7 @@ describe("unsaved task queries", () => {
       .fn()
       .mockResolvedValueOnce(Response.json({ tasks, warnings }))
       .mockResolvedValueOnce(Response.json({ tasks: [] }));
-    const client = testClient({ serverUrl, apiToken, fetchImpl });
+    const client = queryClient(fetchImpl);
     const result = await loadTaskLists(client, [work, { ...work }, all]);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     for (const [url, options] of fetchImpl.mock.calls) {
@@ -238,16 +270,14 @@ describe("unsaved task queries", () => {
   ] as const)(
     "distinguishes HTTP %i from a valid empty result",
     async (status, code, message) => {
-      const fetchImpl = vi
-        .fn()
-        .mockResolvedValueOnce(
-          Response.json(
-            { error: { code, message: "Invalid syntax" } },
-            { status },
-          ),
-        )
-        .mockResolvedValueOnce(Response.json({ tasks: [{ id: "a" }] }));
-      const client = testClient({ serverUrl, apiToken, fetchImpl });
+      const client = queryClient(async (url) =>
+        String(url).endsWith("/tasks/query")
+          ? Response.json(
+              { error: { code, message: "Invalid syntax" } },
+              { status },
+            )
+          : Response.json({ tasks: [{ id: "a" }] }),
+      );
       const request = { query: "(", workspaceId: "work" };
       const result = await loadTaskLists(client, [request, "saved"]);
       expect(result[taskListKey(request)].error).toMatch(message);

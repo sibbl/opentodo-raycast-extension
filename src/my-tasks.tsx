@@ -39,7 +39,7 @@ import {
   isTaskSomeday,
   isTaskUpcoming,
 } from "./lib/dates";
-import { safeText } from "./lib/e2ee";
+import { requireWritableText, safeText } from "./lib/e2ee";
 import { projectListTasks } from "./lib/task-lists";
 import {
   commandShortcut,
@@ -106,6 +106,7 @@ function CreateLabelForm({
       const writeWsId = getWriteWorkspaceId(ws, {
         isScopedToken: client.isWorkspaceScopedToken,
       });
+      requireWritableText(await client.getMe());
       await client.createLabel({
         name: name.trim(),
         color,
@@ -114,7 +115,7 @@ function CreateLabelForm({
       await showToast({
         style: Toast.Style.Success,
         title: `Created label @${name.trim()}`,
-        message: ws?.name,
+        message: safeText(ws?.name),
       });
       await onCreated();
       pop();
@@ -183,6 +184,7 @@ function CreateSavedViewForm({
       const writeWsId = getWriteWorkspaceId(ws, {
         isScopedToken: client.isWorkspaceScopedToken,
       });
+      requireWritableText(await client.getMe());
       await client.createView({
         name: name.trim(),
         query: query.trim(),
@@ -192,7 +194,7 @@ function CreateSavedViewForm({
       await showToast({
         style: Toast.Style.Success,
         title: `Saved view "${name.trim()}" created`,
-        message: ws?.name,
+        message: safeText(ws?.name),
       });
       await onCreated();
       pop();
@@ -261,6 +263,7 @@ function LogWinForm({
       const writeWsId = getWriteWorkspaceId(ws, {
         isScopedToken: client.isWorkspaceScopedToken,
       });
+      requireWritableText(await client.getMe());
       await client.createTask({
         title: title.trim(),
         ...(description.trim() ? { description: description.trim() } : {}),
@@ -970,7 +973,7 @@ export default function MyTasksCommand({
 
   return (
     <List
-      isLoading={isLoading || viewsLoading}
+      isLoading={!wsState.isLoaded || isLoading || viewsLoading}
       searchBarPlaceholder={
         data
           ? `Filter ${viewTitle} (${shortcutLabels.switchWorkspace} to switch workspaces)`
@@ -1042,7 +1045,7 @@ export default function MyTasksCommand({
 
           {wsProjects.length > 0 && (
             <List.Dropdown.Section
-              title={`Projects · ${wsState.activeWorkspace?.name ?? ""}`}
+              title={`Projects · ${safeText(wsState.activeWorkspace?.name)}`}
             >
               {wsProjects.map((p) => (
                 <List.Dropdown.Item
@@ -1057,7 +1060,7 @@ export default function MyTasksCommand({
 
           {wsLabels.length > 0 && (
             <List.Dropdown.Section
-              title={`Labels · ${wsState.activeWorkspace?.name ?? ""}`}
+              title={`Labels · ${safeText(wsState.activeWorkspace?.name)}`}
             >
               {wsLabels.map((l) => (
                 <List.Dropdown.Item
@@ -1075,7 +1078,7 @@ export default function MyTasksCommand({
 
           {wsSavedViews.length > 0 && (
             <List.Dropdown.Section
-              title={`Saved Views · ${wsState.activeWorkspace?.name ?? ""}`}
+              title={`Saved Views · ${safeText(wsState.activeWorkspace?.name)}`}
             >
               {wsSavedViews.map((sv) => (
                 <List.Dropdown.Item
@@ -1095,7 +1098,7 @@ export default function MyTasksCommand({
     >
       {error && !data ? (
         <OpenTodoErrorView error={error} onRetry={revalidate} />
-      ) : viewError ? (
+      ) : !wsState.isLoaded || !data ? null : viewError ? (
         <List.EmptyView
           icon={Icon.ExclamationMark}
           title="Could not load saved view"

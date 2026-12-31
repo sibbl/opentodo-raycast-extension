@@ -691,6 +691,11 @@ export class OpenTodoClient {
 
   async queryTasks(query: string, workspaceId: string) {
     if (!workspaceId) throw new Error("Select a workspace first.");
+    // Free-form filters can contain private text. Encrypted accounts cannot
+    // evaluate these on the server, so don't send the query in the first place.
+    if ((await this.getMe()).encryption?.enabled !== false) {
+      throw new Error("Live filters are unavailable on encrypted accounts.");
+    }
     return this.taskResults("/api/v1/tasks/query", {
       query,
       workspace_id: workspaceId === ALL_WORKSPACES_ID ? undefined : workspaceId,

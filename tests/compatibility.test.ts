@@ -165,6 +165,9 @@ describe("OpenTodo server requirements", () => {
           Response.json({ tasks: [], warnings: ["Unknown label"] }),
         );
       const client = testClient({ serverUrl, apiToken, fetchImpl });
+      vi.spyOn(client, "getMe").mockResolvedValue({
+        encryption: { enabled: false },
+      });
       await expect(client.listViewTasks("saved")).rejects.toThrow(hint);
       await expect(client.queryTasks("@missing", "work")).rejects.toThrow(hint);
       await expect(client.queryTasks("@missing", "work")).resolves.toEqual({

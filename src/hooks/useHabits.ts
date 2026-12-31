@@ -4,6 +4,7 @@ import { getOpenTodoClient } from "../api/instance";
 import type { HabitLogInput, Task } from "../api/types";
 import { scopePrefix } from "../lib/cache";
 import { getLocalTimeZone, getLocalToday } from "../lib/dates";
+import { requireWritableText } from "../lib/e2ee";
 import { habitCheckIns, optimisticHabitLog } from "../lib/habits";
 
 export function useHabits(
@@ -36,19 +37,18 @@ export function useHabits(
   );
 
   async function logHabit(id: string, input: HabitLogInput) {
-    return result.mutate(
-      getOpenTodoClient().logHabit(id, { ...input, timezone }),
-      {
-        optimisticUpdate: (prev) => ({
-          today,
-          habits: (prev?.habits ?? []).map((h) =>
-            h.id === id ? optimisticHabitLog(h, input, today) : h,
-          ),
-        }),
-        rollbackOnError: true,
-        shouldRevalidateAfter: true,
-      },
-    );
+    const client = getOpenTodoClient();
+    if (input.note) requireWritableText(await client.getMe());
+    return result.mutate(client.logHabit(id, { ...input, timezone }), {
+      optimisticUpdate: (prev) => ({
+        today,
+        habits: (prev?.habits ?? []).map((h) =>
+          h.id === id ? optimisticHabitLog(h, input, today) : h,
+        ),
+      }),
+      rollbackOnError: true,
+      shouldRevalidateAfter: true,
+    });
   }
 
   return {

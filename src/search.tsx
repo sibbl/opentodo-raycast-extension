@@ -156,7 +156,7 @@ export default function SearchCommand() {
 
   return (
     <List
-      isLoading={isLoading || filterLoading}
+      isLoading={!wsState.isLoaded || isLoading || filterLoading}
       throttle={scope === "filter"}
       filtering={false}
       onSearchTextChange={setQuery}

@@ -9,6 +9,7 @@ import {
   showHUD,
 } from "@raycast/api";
 import { useMemo } from "react";
+import { startTimerForTask } from "./actions/start-timer";
 import {
   formatErrorMessage,
   SERVER_UPDATE_TITLE,
@@ -430,33 +431,23 @@ export default function MenuBarCommand() {
             title="Start Timer"
             icon={Icon.Play}
             onAction={async () => {
-              const startedAt = Date.now();
-              const tempEntry = {
-                id: `temp-${startedAt}`,
-                taskId: task.id,
-                taskTitle: task.title,
-                startedAt,
-                endedAt: null,
-              };
               try {
-                await optimisticMutate(
-                  getOpenTodoClient().startTimer(task.id),
-                  (prev) => ({
-                    ...prev,
-                    runningEntry: tempEntry,
-                  }),
-                  {
-                    commitUpdater: (prev, serverEntry) => ({
-                      ...prev,
-                      runningEntry: serverEntry,
-                    }),
-                  },
-                );
+                if (
+                  !(await startTimerForTask(
+                    getOpenTodoClient(),
+                    task,
+                    optimisticMutate,
+                  ))
+                ) {
+                  void core.revalidate();
+                  return;
+                }
                 await showHUD(
                   `Tracking: ${safeText(task.title, "Untitled Task")}`,
                 );
-              } catch {
-                await showHUD("Failed to start timer");
+              } catch (error) {
+                void core.revalidate();
+                await showHUD(formatErrorMessage(error));
               }
             }}
           />
@@ -595,7 +586,7 @@ export default function MenuBarCommand() {
       return (
         <MenuBarExtra.Section key={sec.id} title="Workspace">
           <MenuBarExtra.Submenu
-            title={`Switch Workspace (${wsState.isAllWorkspaces ? "All" : (wsState.activeWorkspace?.name ?? "")})`}
+            title={`Switch Workspace (${wsState.isAllWorkspaces ? "All" : safeText(wsState.activeWorkspace?.name)})`}
             icon={Icon.Switch}
           >
             <MenuBarExtra.Item
@@ -606,7 +597,11 @@ export default function MenuBarCommand() {
             {workspaces.map((ws) => (
               <MenuBarExtra.Item
                 key={ws.id}
-                title={ws.default ? `${ws.name} (Default)` : ws.name}
+                title={
+                  ws.default
+                    ? `${safeText(ws.name)} (Default)`
+                    : safeText(ws.name)
+                }
                 icon={
                   !wsState.isAllWorkspaces && wsState.selectedId === ws.id
                     ? Icon.CheckCircle
@@ -804,7 +799,7 @@ export default function MenuBarCommand() {
       tooltip={`OpenTodo · ${primaryCountSection?.title ?? "Menu Bar"} · ${
         wsState.isAllWorkspaces
           ? "All Workspaces"
-          : (wsState.activeWorkspace?.name ?? "")
+          : safeText(wsState.activeWorkspace?.name)
       }`}
     >
       {config.sections.map(renderSection)}
@@ -918,7 +913,7 @@ export default function MenuBarCommand() {
 
           {wsProjects.length > 0 && (
             <MenuBarExtra.Section
-              title={`Projects · ${wsState.activeWorkspace?.name ?? ""}`}
+              title={`Projects · ${safeText(wsState.activeWorkspace?.name)}`}
             >
               {wsProjects.slice(0, 15).map((p) => {
                 const id = `project_${p.id}`;
@@ -949,7 +944,7 @@ export default function MenuBarCommand() {
 
           {wsViews.length > 0 && (
             <MenuBarExtra.Section
-              title={`Saved Views · ${wsState.activeWorkspace?.name ?? ""}`}
+              title={`Saved Views · ${safeText(wsState.activeWorkspace?.name)}`}
             >
               {wsViews.slice(0, 10).map((sv) => {
                 const id = `view_${sv.id}`;

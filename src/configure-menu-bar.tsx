@@ -223,7 +223,10 @@ function AddSectionPicker({
 
   if (error && !data) {
     return (
-      <List searchBarPlaceholder="Search projects, saved views and labels…">
+      <List
+        isLoading={isLoading}
+        searchBarPlaceholder="Search projects, saved views and labels…"
+      >
         <OpenTodoErrorView error={error} onRetry={revalidate} />
       </List>
     );
@@ -236,7 +239,7 @@ function AddSectionPicker({
 
   return (
     <List
-      isLoading={isLoading}
+      isLoading={isLoading || !wsState.isLoaded}
       navigationTitle="Add List or View to Menu Bar"
       searchBarPlaceholder="Search projects, saved views, labels, or add a custom filter…"
     >
@@ -406,7 +409,7 @@ function AddSectionPicker({
 }
 
 export default function ConfigureMenuBarCommand() {
-  const { config, updateConfig } = useMenuBarConfig();
+  const { config, updateConfig, isLoading } = useMenuBarConfig();
 
   async function applyConfig(next: MenuBarConfig, toastTitle?: string) {
     await updateConfig(next);
@@ -431,7 +434,10 @@ export default function ConfigureMenuBarCommand() {
   }
 
   return (
-    <List searchBarPlaceholder="Search menu bar sections…">
+    <List
+      isLoading={isLoading}
+      searchBarPlaceholder="Search menu bar sections…"
+    >
       <List.Section
         title="Menu Bar Layout (Top to Bottom)"
         subtitle={`${enabledCount} of ${config.sections.length} visible`}
