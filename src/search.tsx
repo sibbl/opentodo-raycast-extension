@@ -211,7 +211,7 @@ export default function SearchCommand() {
           title="Search unavailable"
           onRetry={revalidate}
         />
-      ) : failure || emptyFilter ? (
+      ) : !wsState.isLoaded || !data ? null : failure || emptyFilter ? (
         <List.EmptyView
           icon={
             failure || warnings ? Icon.ExclamationMark : Icon.MagnifyingGlass

@@ -143,6 +143,7 @@ export interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined | null>;
   headers?: Record<string, string>;
   idempotent?: boolean;
+  retry?: boolean;
   skipAuth?: boolean;
   signal?: AbortSignal;
 }
@@ -222,7 +223,7 @@ export class OpenTodoClient {
     }
 
     const canRetry = method === "GET" || Boolean(headers["Idempotency-Key"]);
-    const maxAttempts = canRetry ? 3 : 1;
+    const maxAttempts = canRetry && options.retry !== false ? 3 : 1;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const response = await this.fetchImpl(url, {
@@ -931,6 +932,9 @@ export class OpenTodoClient {
       method: "POST",
       body: { taskId, ...(note ? { note } : {}) },
       idempotent: true,
+      // Another timer could start during backoff. A retry must go through
+      // the running-entry check and confirmation again.
+      retry: false,
     });
     if (requireTimeEntry(entry).taskId !== taskId || entry.endedAt !== null) {
       throw new ServerUpdateRequiredError();

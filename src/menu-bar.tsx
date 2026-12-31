@@ -73,7 +73,7 @@ export default function MenuBarCommand() {
   const maxWidth = Math.max(15, Number(cmdPrefs.maxTaskWidth) || 38);
   const today = getLocalToday();
 
-  const { config, updateConfig } = useMenuBarConfig();
+  const { config, updateConfig, isLoading: configLoading } = useMenuBarConfig();
   const { focusedTaskId, onFocusChanged } = useFocusedTaskId();
 
   const core = useOpenTodoData({ silentError: true });
@@ -92,8 +92,9 @@ export default function MenuBarCommand() {
 
   const workspaces = data?.workspaces ?? [];
   const wsState = useActiveWorkspace(workspaces, { allowAll: true });
-  const strictWsId =
-    wsState.activeWorkspace?.id ?? partitioner?.defaultWorkspaceId ?? "";
+  const strictWsId = wsState.isLoaded
+    ? (wsState.activeWorkspace?.id ?? "")
+    : "";
 
   const wsProjects = useMemo(() => {
     if (!data || !partitioner) return [];
@@ -397,7 +398,7 @@ export default function MenuBarCommand() {
   ) {
     const next = selectPrimaryMenuBarView(config, sec);
     await updateConfig(next);
-    await showHUD(`Menu Bar: ${sec.title}`);
+    await showHUD(`Menu Bar: ${safeText(sec.title)}`);
   }
 
   function renderTaskItem(task: Task) {
@@ -480,7 +481,7 @@ export default function MenuBarCommand() {
     if (sec.type === "running-timer") {
       if (!running) return null;
       return (
-        <MenuBarExtra.Section key={sec.id} title={sec.title}>
+        <MenuBarExtra.Section key={sec.id} title={safeText(sec.title)}>
           <MenuBarExtra.Item
             title={`Stop: ${truncate(safeText(running.taskTitle, "Timer"), maxWidth)}`}
             subtitle={formatElapsedMs(Date.now() - running.startedAt)}
@@ -512,7 +513,7 @@ export default function MenuBarCommand() {
     if (sec.type === "focused-task") {
       if (!focusedTask) return null;
       return (
-        <MenuBarExtra.Section key={sec.id} title={sec.title}>
+        <MenuBarExtra.Section key={sec.id} title={safeText(sec.title)}>
           <MenuBarExtra.Item
             title={truncate(safeText(focusedTask.title), maxWidth)}
             icon={Icon.Star}
@@ -543,7 +544,7 @@ export default function MenuBarCommand() {
       return (
         <MenuBarExtra.Section
           key={sec.id}
-          title={`${sec.title} (${pendingHabits.length})`}
+          title={`${safeText(sec.title)} (${pendingHabits.length})`}
         >
           {pendingHabits.slice(0, limit).map((habit) => (
             <MenuBarExtra.Submenu
@@ -685,14 +686,14 @@ export default function MenuBarCommand() {
       sec.type === "today" || sec.type === "upcoming"
         ? wsState.isAllWorkspaces
           ? "All Workspaces"
-          : wsState.activeWorkspace?.name
+          : safeText(wsState.activeWorkspace?.name)
         : sec.type === "inbox" ||
             sec.type === "anytime" ||
             sec.type === "someday" ||
             sec.type === "sectors"
-          ? wsState.activeWorkspace?.name
+          ? safeText(wsState.activeWorkspace?.name)
           : undefined;
-    const headerTitle = `${sec.title}${wsLabel ? ` · ${wsLabel}` : ""}${items.length > 0 ? ` (${items.length})` : ""}`;
+    const headerTitle = `${safeText(sec.title)}${wsLabel ? ` · ${wsLabel}` : ""}${items.length > 0 ? ` (${items.length})` : ""}`;
 
     return (
       <MenuBarExtra.Section key={sec.id} title={headerTitle}>
@@ -787,16 +788,30 @@ export default function MenuBarCommand() {
     );
   }
 
+  if (!wsState.isLoaded) {
+    return (
+      <MenuBarExtra
+        isLoading
+        icon={{
+          source: { light: "menubar-light.png", dark: "menubar-dark.png" },
+        }}
+      />
+    );
+  }
+
   return (
     <MenuBarExtra
       isLoading={
-        isLoading || viewsLoading || (hasHabitsSection && habitsLoading)
+        configLoading ||
+        isLoading ||
+        viewsLoading ||
+        (hasHabitsSection && habitsLoading)
       }
       icon={{
         source: { light: "menubar-light.png", dark: "menubar-dark.png" },
       }}
       title={menuTitle}
-      tooltip={`OpenTodo · ${primaryCountSection?.title ?? "Menu Bar"} · ${
+      tooltip={`OpenTodo · ${safeText(primaryCountSection?.title, "Menu Bar")} · ${
         wsState.isAllWorkspaces
           ? "All Workspaces"
           : safeText(wsState.activeWorkspace?.name)

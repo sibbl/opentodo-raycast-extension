@@ -169,11 +169,11 @@ export function TaskListItem({
         tooltip: "Subtasks",
       });
     }
-    if (task.energy) {
-      const e = ENERGY_META[task.energy];
+    const energy = task.energy && ENERGY_META[task.energy];
+    if (energy) {
       acc.push({
-        icon: { source: e.icon, tintColor: e.color },
-        tooltip: `${e.label} energy`,
+        icon: { source: energy.icon, tintColor: energy.color },
+        tooltip: `${energy.label} energy`,
       });
     }
     if (task.estimate_minutes) {

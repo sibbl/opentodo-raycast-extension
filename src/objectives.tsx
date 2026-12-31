@@ -601,7 +601,7 @@ export default function ObjectivesReviewCommand() {
             }
           />
         ) : (
-          <List.Section title={`Recent Activity · ${activeWs?.name ?? ""}`}>
+          <List.Section title={`Recent Activity · ${safeText(activeWs?.name)}`}>
             {(activityData ?? []).map((ev, idx) => (
               <List.Item
                 key={ev.id ?? `${ev.ts ?? idx}`}
@@ -647,7 +647,9 @@ export default function ObjectivesReviewCommand() {
           </List.Section>
         )
       ) : (
-        <List.Section title={`Workspace Snapshot · ${activeWs?.name ?? ""}`}>
+        <List.Section
+          title={`Workspace Snapshot · ${safeText(activeWs?.name)}`}
+        >
           {stats && (
             <>
               <List.Item

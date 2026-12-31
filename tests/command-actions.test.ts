@@ -3,8 +3,10 @@ import type { Task } from "../src/api/types";
 import { TaskListItem } from "../src/components/TaskListItem";
 import Habits from "../src/habits";
 import MyTasks from "../src/my-tasks";
+import Notes from "../src/notes";
 import Objectives from "../src/objectives";
 import Projects from "../src/projects";
+import Search from "../src/search";
 import SwitchWorkspace from "../src/switch-workspace";
 import { WorkspacePartitioner } from "../src/lib/workspaces";
 import { changeField, controls, pushedView } from "./raycast-ui";
@@ -22,6 +24,8 @@ const client = {
   createObjective: vi.fn(),
   logHabit: vi.fn(),
   updateTask: vi.fn(),
+  getRunningTimeEntry: vi.fn(),
+  startTimer: vi.fn(),
   isWorkspaceScopedToken: false,
 };
 const workspaces = [
@@ -39,6 +43,10 @@ const workspace = {
 };
 const refresh = vi.fn();
 const failure = vi.fn();
+const { confirm, toast } = vi.hoisted(() => ({
+  confirm: vi.fn(),
+  toast: vi.fn(),
+}));
 const hooks: unknown[] = [];
 let index = 0;
 
@@ -61,12 +69,14 @@ vi.mock("@raycast/api", () => ({
   Detail: { Metadata: { TagList: {} } },
   Form: { Dropdown: {}, DatePicker: { Type: {} } },
   Action: { Style: {} },
+  Alert: { ActionStyle: {} },
+  confirmAlert: confirm,
   ActionPanel: {},
   Icon: {},
   Color: {},
   Keyboard: { Shortcut: { Common: {} } },
   Toast: { Style: {} },
-  showToast: vi.fn(),
+  showToast: toast,
   getPreferenceValues: () => ({}),
   useNavigation: () => ({ pop: vi.fn() }),
 }));
@@ -163,11 +173,26 @@ beforeEach(() => {
   hooks.length = 0;
   index = 0;
   client.isWorkspaceScopedToken = false;
+  workspace.isLoaded = true;
 });
 
+const myTasks = () => MyTasks({} as Parameters<typeof MyTasks>[0]);
+const habits = () => Habits({} as Parameters<typeof Habits>[0]);
+
+it.each([myTasks, Notes, Search, Projects, habits, Objectives])(
+  "hides fallback workspace rows and actions while the selection loads in %s",
+  (command) => {
+    workspace.isLoaded = false;
+    const list = command();
+    expect(list.props.isLoading).toBe(true);
+    expect(list.props.children).toBeNull();
+    expect(JSON.stringify(list.props.searchBarAccessory)).not.toContain(
+      '"Project"',
+    );
+  },
+);
+
 describe("plaintext writes from Raycast forms", () => {
-  const myTasks = () => MyTasks({} as Parameters<typeof MyTasks>[0]);
-  const habits = () => Habits({} as Parameters<typeof Habits>[0]);
   it.each([
     [myTasks, "Log a Win", "title", client.createTask],
     [myTasks, "Create Label", "name", client.createLabel],
@@ -207,10 +232,55 @@ describe("plaintext writes from Raycast forms", () => {
     expect(client.logHabit.mock.calls[0][1]).not.toHaveProperty("note");
     expect(failure).not.toHaveBeenCalled();
   });
+
+  it("does not pass arbitrary check-in text through the date field", async () => {
+    await enterText(habits, "Log with Check-In", "date", "private text")();
+    expect(client.logHabit).not.toHaveBeenCalled();
+    expect(failure).toHaveBeenCalledOnce();
+  });
+
+  it("masks ciphertext in a success toast", async () => {
+    client.getMe.mockResolvedValue({ encryption: { enabled: false } });
+    await enterText(myTasks, "Create Label", "name", "enc:v2:secret")();
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Created label @[Encrypted]" }),
+    );
+  });
 });
+
+it.each(["list", "detail"])(
+  "asks before replacing a hidden timer from the task %s",
+  async (view) => {
+    const task = {
+      id: "new",
+      title: "New task",
+      task_state: taskState("work"),
+    };
+    const item = row(task, [task]);
+    const root =
+      view === "detail" ? pushedView(item, "View Task Details")() : item;
+    client.getRunningTimeEntry.mockResolvedValue({
+      entry: { id: "hidden", taskId: "other", startedAt: 1 },
+    });
+    confirm.mockResolvedValue(false);
+    await controls(root)
+      .find((c) => c.title === "Start Time Tracker")
+      ?.onAction?.();
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(client.startTimer).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(failure).not.toHaveBeenCalled();
+  },
+);
 
 describe("task move actions", () => {
   const live = { id: "new", title: "New task", project_id: "p" };
+  it("can render a live row with OpenTodo’s minimal energy level", () => {
+    const item = row({ ...live, energy: "minimal" });
+    expect(item.props.accessories).toContainEqual(
+      expect.objectContaining({ tooltip: "Minimal energy" }),
+    );
+  });
   it.each(
     [
       [],

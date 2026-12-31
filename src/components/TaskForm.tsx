@@ -17,7 +17,7 @@ import { requireBodyVersion } from "../api/compatibility";
 import { getOpenTodoClient } from "../api/instance";
 import type {
   DayPart,
-  EnergyLevel,
+  TaskEnergyLevel,
   Label,
   MeResponse,
   Project,
@@ -429,7 +429,7 @@ export function TaskForm({
           : resolvedDayPart
             ? { day_part: resolvedDayPart }
             : {}),
-        ...(energy ? { energy: energy as EnergyLevel } : {}),
+        ...(energy ? { energy: energy as TaskEnergyLevel } : {}),
         ...(sector ? { sector } : {}),
         ...(parsedEstimate
           ? { estimate_minutes: Math.round(parsedEstimate) }
@@ -492,7 +492,7 @@ export function TaskForm({
           start_time: startAt || null,
           evening,
           day_part: resolvedDayPart,
-          energy: (energy || null) as EnergyLevel | null,
+          energy: (energy || null) as TaskEnergyLevel | null,
           sector: sector || null,
           estimate_minutes: parsedEstimate ? Math.round(parsedEstimate) : null,
           recurrence: recurrence.trim() || null,
@@ -821,6 +821,9 @@ export function TaskForm({
           <Form.Dropdown.Item value="deep" title="Deep Focus" />
           <Form.Dropdown.Item value="medium" title="Medium Energy" />
           <Form.Dropdown.Item value="low" title="Low Energy" />
+          {task?.energy === "minimal" && (
+            <Form.Dropdown.Item value="minimal" title="Minimal Energy" />
+          )}
         </Form.Dropdown>
       )}
 

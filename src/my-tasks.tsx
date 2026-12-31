@@ -114,7 +114,7 @@ function CreateLabelForm({
       });
       await showToast({
         style: Toast.Style.Success,
-        title: `Created label @${name.trim()}`,
+        title: `Created label @${safeText(name.trim())}`,
         message: safeText(ws?.name),
       });
       await onCreated();
@@ -193,7 +193,7 @@ function CreateSavedViewForm({
       });
       await showToast({
         style: Toast.Style.Success,
-        title: `Saved view "${name.trim()}" created`,
+        title: `Saved view "${safeText(name.trim())}" created`,
         message: safeText(ws?.name),
       });
       await onCreated();
@@ -357,11 +357,12 @@ export default function MyTasksCommand({
 
   const today = getLocalToday();
   const activeWsId = wsState.selectedId;
-  const strictWsId =
-    wsState.activeWorkspace?.id ?? partitioner?.defaultWorkspaceId ?? "";
+  const strictWsId = wsState.isLoaded
+    ? (wsState.activeWorkspace?.id ?? "")
+    : "";
 
   const wsProjects = useMemo(() => {
-    if (!data || !partitioner) return [];
+    if (!strictWsId || !data || !partitioner) return [];
     return partitioner
       .filterProjects(data.projects, strictWsId)
       .filter((p) => !p.deleted_at && !p.archived)
@@ -369,7 +370,7 @@ export default function MyTasksCommand({
   }, [data, partitioner, strictWsId]);
 
   const wsLabels = useMemo(() => {
-    if (!data || !partitioner) return [];
+    if (!strictWsId || !data || !partitioner) return [];
     return partitioner
       .filterLabels(data.labels, strictWsId)
       .filter((l) => !l.deleted_at)
@@ -377,7 +378,7 @@ export default function MyTasksCommand({
   }, [data, partitioner, strictWsId]);
 
   const wsSavedViews = useMemo(() => {
-    if (!data || !partitioner) return [];
+    if (!strictWsId || !data || !partitioner) return [];
     return partitioner
       .filterViews(data.views, strictWsId)
       .filter((v) => !v.deleted_at && v.kind !== "dashboard")

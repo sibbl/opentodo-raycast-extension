@@ -125,13 +125,11 @@ function LogManualTimeForm({
 }
 
 function StartTimerPicker({
-  scope,
   tasks,
-  onStarted,
+  onStart,
 }: {
   tasks: Task[];
-  scope: string;
-  onStarted: () => Promise<void>;
+  onStart: (task: Task) => Promise<boolean>;
 }) {
   const { pop } = useNavigation();
 
@@ -160,25 +158,7 @@ function StartTimerPicker({
                 title="Start Timer"
                 icon={Icon.Play}
                 onAction={async () => {
-                  try {
-                    if (
-                      !(await startTimerForTask(getOpenTodoClient(scope), task))
-                    ) {
-                      void onStarted();
-                      return;
-                    }
-                    await showToast({
-                      style: Toast.Style.Success,
-                      title: `Timer started: ${safeText(task.title, "Untitled Task")}`,
-                    });
-                    await onStarted();
-                    pop();
-                  } catch (err) {
-                    void onStarted();
-                    await showFailureToast(err, {
-                      title: "Failed to start timer",
-                    });
-                  }
+                  if (await onStart(task)) pop();
                 }}
               />
             </ActionPanel>
@@ -284,6 +264,31 @@ export default function TimeTrackerCommand() {
   const refreshAll = async () => {
     await Promise.all([revalidateCore(), revalidateEntries()]);
   };
+
+  async function handleStartTimer(task: Pick<Task, "id" | "title">) {
+    try {
+      if (
+        !(await startTimerForTask(
+          getOpenTodoClient(scope),
+          task,
+          optimisticMutate,
+        ))
+      ) {
+        void revalidateCore();
+        return false;
+      }
+      void revalidateEntries();
+      await showToast({
+        style: Toast.Style.Success,
+        title: `Timer started: ${safeText(task.title, "Untitled Task")}`,
+      });
+      return true;
+    } catch (err) {
+      void revalidateCore();
+      await showFailureToast(err, { title: "Failed to start timer" });
+      return false;
+    }
+  }
 
   async function handleStopTimer() {
     if (!running) return;
@@ -402,9 +407,8 @@ export default function TimeTrackerCommand() {
                       icon={Icon.Play}
                       target={
                         <StartTimerPicker
-                          scope={scope}
                           tasks={wsOpenTasks}
-                          onStarted={refreshAll}
+                          onStart={handleStartTimer}
                         />
                       }
                     />
@@ -446,9 +450,8 @@ export default function TimeTrackerCommand() {
                       icon={Icon.Play}
                       target={
                         <StartTimerPicker
-                          scope={scope}
                           tasks={wsOpenTasks}
-                          onStarted={refreshAll}
+                          onStart={handleStartTimer}
                         />
                       }
                     />
@@ -539,25 +542,10 @@ export default function TimeTrackerCommand() {
                           title="Start Timer on This Task Again"
                           icon={Icon.Play}
                           onAction={async () => {
-                            try {
-                              if (
-                                await startTimerForTask(
-                                  getOpenTodoClient(scope),
-                                  { id: entry.taskId },
-                                )
-                              ) {
-                                await showToast({
-                                  style: Toast.Style.Success,
-                                  title: `Tracking: ${taskTitle}`,
-                                });
-                              }
-                            } catch (err) {
-                              await showFailureToast(err, {
-                                title: "Failed to start timer",
-                              });
-                            } finally {
-                              void refreshAll();
-                            }
+                            await handleStartTimer({
+                              id: entry.taskId,
+                              title: taskTitle,
+                            });
                           }}
                         />
                         <Action.Push

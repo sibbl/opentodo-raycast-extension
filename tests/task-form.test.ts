@@ -233,6 +233,14 @@ describe("task form placement", () => {
     expect(client.getMe).toHaveBeenCalledOnce();
   });
 
+  it("preserves the server's minimal energy level during unrelated edits", async () => {
+    const task = { ...original, energy: "minimal" as const };
+    const form = render({ mode: "edit", task });
+    expect(controls(form).some((c) => c.title === "Minimal Energy")).toBe(true);
+    await edit(task, { title: "Rename" });
+    expect(client.updateTask.mock.calls[0][1]).toEqual({ title: "Rename" });
+  });
+
   it("does not submit a no-op, including missing defaults or a reordered label set", async () => {
     await edit({ id: "empty" }, {});
     await edit(original, { priority: "2", title: "Original" });

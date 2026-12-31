@@ -36,6 +36,7 @@ import {
   habitTodayState,
   isHabitDueToday,
   habitTargetProgress,
+  submitHabitLog,
 } from "./lib/habits";
 import { useOpenTodoData } from "./hooks/useOpenTodoData";
 import { useActiveWorkspace } from "./hooks/useWorkspace";
@@ -124,7 +125,7 @@ function CreateHabitForm({
       await client.createTask(payload);
       await showToast({
         style: Toast.Style.Success,
-        title: `Created habit "${title.trim()}"`,
+        title: `Created habit "${safeText(title.trim())}"`,
       });
       triggerMenuBarRefresh();
       await onCreated();
@@ -282,9 +283,7 @@ function HabitCheckInForm({
       } else {
         payload.state = state;
       }
-      const client = getOpenTodoClient();
-      if (payload.note) requireWritableText(await client.getMe());
-      await client.logHabit(habit.id, payload);
+      await submitHabitLog(getOpenTodoClient(), habit.id, payload);
       if (state === "done" || state === "tiny") await celebrateIfEnabled();
       await showToast({
         style: Toast.Style.Success,

@@ -222,7 +222,7 @@ function CreateSectionForm({
       });
       await showToast({
         style: Toast.Style.Success,
-        title: `Created section "${name.trim()}"`,
+        title: `Created section "${safeText(name.trim())}"`,
       });
       await onCreated();
       pop();

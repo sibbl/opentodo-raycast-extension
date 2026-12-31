@@ -158,7 +158,7 @@ function EditSectionLimitForm({
 
   return (
     <Form
-      navigationTitle={`Max Items · ${section.title}`}
+      navigationTitle={`Max Items · ${safeText(section.title)}`}
       actions={
         <ActionPanel>
           <Action.SubmitForm
@@ -196,7 +196,7 @@ function AddSectionPicker({
   const wsState = useActiveWorkspace(workspaces, { allowAll: true });
 
   const wsNameById = useMemo(
-    () => new Map(workspaces.map((w) => [w.id, w.name])),
+    () => new Map(workspaces.map((w) => [w.id, safeText(w.name)])),
     [workspaces],
   );
 
@@ -361,7 +361,7 @@ function AddSectionPicker({
 
       {labels.length > 0 && (
         <List.Section
-          title={`Labels${wsState.activeWorkspace ? ` · ${wsState.activeWorkspace.name}` : ""}`}
+          title={`Labels${wsState.activeWorkspace ? ` · ${safeText(wsState.activeWorkspace.name)}` : ""}`}
         >
           {labels.map((label) => {
             const id = `label_${label.id}`;
@@ -450,7 +450,7 @@ export default function ConfigureMenuBarCommand() {
 
           const subtitleParts: string[] = [];
           if (section.type === "custom-filter" && section.query)
-            subtitleParts.push(section.query);
+            subtitleParts.push(safeText(section.query));
           else if (!section.builtin)
             subtitleParts.push(section.type.replace("-", " "));
           if (section.limit) subtitleParts.push(`max ${section.limit}`);
@@ -458,7 +458,7 @@ export default function ConfigureMenuBarCommand() {
           return (
             <List.Item
               key={section.id}
-              title={section.title}
+              title={safeText(section.title)}
               subtitle={subtitleParts.join(" · ") || undefined}
               icon={getSectionIcon(section)}
               accessories={[
@@ -487,7 +487,7 @@ export default function ConfigureMenuBarCommand() {
                       onAction={() =>
                         applyConfig(
                           toggleMenuBarSection(config, section.id),
-                          `${section.title}: ${section.enabled ? "Hidden" : "Visible"}`,
+                          `${safeText(section.title)}: ${section.enabled ? "Hidden" : "Visible"}`,
                         )
                       }
                     />
@@ -532,7 +532,7 @@ export default function ConfigureMenuBarCommand() {
                             ),
                             isCountSource
                               ? "Title count: Auto"
-                              : `Title count: ${section.title}`,
+                              : `Title count: ${safeText(section.title)}`,
                           )
                         }
                       />
@@ -552,7 +552,7 @@ export default function ConfigureMenuBarCommand() {
                                   section.id,
                                   limit,
                                 ),
-                                `${section.title}: max ${limit} items`,
+                                `${safeText(section.title)}: max ${limit} items`,
                               );
                             }}
                           />
@@ -572,7 +572,7 @@ export default function ConfigureMenuBarCommand() {
                           onAddSection={async (newSec) => {
                             await applyConfig(
                               addMenuBarSection(config, newSec),
-                              `Added "${newSec.title}" to Menu Bar`,
+                              `Added "${safeText(newSec.title)}" to Menu Bar`,
                             );
                           }}
                         />
@@ -587,7 +587,7 @@ export default function ConfigureMenuBarCommand() {
                         onAction={() =>
                           applyConfig(
                             removeMenuBarSection(config, section.id),
-                            `Removed "${section.title}"`,
+                            `Removed "${safeText(section.title)}"`,
                           )
                         }
                       />

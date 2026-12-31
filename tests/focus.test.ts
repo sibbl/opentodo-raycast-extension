@@ -132,6 +132,27 @@ describe("Focus launcher", () => {
     expect(JSON.parse(String(init.body))).toEqual({ taskId: "a" });
     expect(new Headers(init.headers).get("Idempotency-Key")).toBeTruthy();
   });
+
+  it.each([429, 503])(
+    "does not automatically retry timer starts on HTTP %i",
+    async (status) => {
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json(
+            { error: { code: "busy" } },
+            { status, headers: { "Retry-After": "0" } },
+          ),
+        );
+      const client = testClient({
+        serverUrl: "https://todo.example.com",
+        apiToken: "ot_demo",
+        fetchImpl,
+      });
+      await expect(client.startTimer("a")).rejects.toMatchObject({ status });
+      expect(fetchImpl).toHaveBeenCalledOnce();
+    },
+  );
 });
 
 describe("Focus timing", () => {
